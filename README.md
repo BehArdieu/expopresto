@@ -63,6 +63,15 @@ OPENAI_MODEL=
 
 Si vous modifiez `.env` pendant que l’application tourne, arrêtez-la puis relancez-la.
 
+### Erreur 429
+
+OpenAI répond `429 Too Many Requests` quand le compte ne peut pas traiter l’appel. Expo Presto affiche alors le détail renvoyé par l’API.
+
+- Le détail parle de quota ou de facturation : le crédit est à zéro. Ouvrez [la page de facturation](https://platform.openai.com/settings/organization/billing), ajoutez un moyen de paiement et du crédit, attendez quelques minutes, puis relancez la génération.
+- Le détail parle d’une limite de débit : attendez une minute et réessayez. Vous pouvez aussi réduire le nombre de pages, ou choisir un autre modèle avec `OPENAI_MODEL`.
+
+Les trois requêtes qui se suivent dans le terminal sont les essais automatiques du SDK. L’application ne les relance plus : un crédit épuisé resterait refusé.
+
 ## Lancement
 
 Toujours depuis le dossier du projet, avec l’environnement virtuel activé :

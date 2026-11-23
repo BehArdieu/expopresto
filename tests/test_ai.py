@@ -4,10 +4,15 @@ import json
 
 import pytest
 
+import httpx2
+from openai import APIStatusError, RateLimitError
+
 from core.ai import (
+    AIGenerationError,
     ExposeRequest,
     InvalidAIResponseError,
     MissingAPIKeyError,
+    describe_openai_status,
     generate_expose,
     parse_expose,
 )
@@ -45,6 +50,70 @@ def test_parse_expose_explains_a_schema_error() -> None:
 
     with pytest.raises(InvalidAIResponseError, match="sources"):
         parse_expose(json.dumps(payload))
+
+
+def _status_error(status_code: int, code: str, message: str) -> APIStatusError:
+    request = httpx2.Request("POST", "https://api.openai.com/v1/chat/completions")
+    response = httpx2.Response(status_code, request=request)
+    body = {"message": message, "type": code, "code": code}
+    error_type = RateLimitError if status_code == 429 else APIStatusError
+    return error_type(f"Error code: {status_code} - {message}", response=response, body=body)
+
+
+def test_exhausted_quota_names_billing_and_keeps_the_api_detail() -> None:
+    error = _status_error(
+        429,
+        "insufficient_quota",
+        "You exceeded your current quota, please check your plan and billing details.",
+    )
+
+    message = describe_openai_status(error, "gpt-6.2-sol")
+
+    assert "crédit du compte est épuisé" in message
+    assert "platform.openai.com/settings/organization/billing" in message
+    assert "exceeded your current quota" in message
+
+
+def test_temporary_rate_limit_asks_to_wait() -> None:
+    error = _status_error(
+        429,
+        "rate_limit_exceeded",
+        "Rate limit reached for gpt-6.2-sol. Please try again in 20s.",
+    )
+
+    message = describe_openai_status(error, "gpt-6.2-sol")
+
+    assert "Attendez une minute" in message
+    assert "crédit du compte est épuisé" not in message
+    assert "try again in 20s" in message
+
+
+def test_generate_expose_reports_quota_without_calling_the_network(monkeypatch) -> None:
+    quota_error = _status_error(
+        429,
+        "insufficient_quota",
+        "You exceeded your current quota, please check your plan and billing details.",
+    )
+
+    class Completions:
+        def create(self, **kwargs: object) -> None:
+            raise quota_error
+
+    class Chat:
+        completions = Completions()
+
+    class Client:
+        def __init__(self, **kwargs: object) -> None:
+            self.chat = Chat()
+
+    monkeypatch.setattr("core.ai.OpenAI", Client)
+    monkeypatch.setattr(
+        "core.ai.load_settings",
+        lambda: Settings(openai_api_key="sk-test", openai_model="gpt-6.2-sol"),
+    )
+
+    with pytest.raises(AIGenerationError, match="crédit du compte est épuisé"):
+        generate_expose(_request())
 
 
 def test_generate_expose_without_api_key_does_not_call_the_network(monkeypatch) -> None:
