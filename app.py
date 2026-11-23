@@ -6,21 +6,35 @@ import streamlit as st
 
 from core.ai import (
     ExpoPrestoError,
+    ExportError,
     ExposeRequest,
     generate_expose,
 )
 from core.config import load_settings
-from core.docx_generator import build_download_filename, generate_docx
+from core.docx_generator import (
+    build_download_filename,
+    find_word_template,
+    generate_docx,
+    save_local_copy,
+)
+from core.pptx_generator import generate_pptx
 from core.schemas import Expose
 
 logging.basicConfig(level=logging.INFO)
 
 AUDIENCES = ("Collège", "Lycée", "Université", "Professionnel")
 LANGUAGES = ("Français", "Anglais", "Espagnol", "Allemand", "Italien")
+FORMATS = ("Word (.docx)", "PowerPoint (.pptx)", "Word et PowerPoint")
+DETAIL_LEVELS = ("Simple", "Standard", "Détaillé")
+WORD_FORMAT = "Word (.docx)"
+POWERPOINT_FORMAT = "PowerPoint (.pptx)"
 
 RESULT_EXPOSE = "result_expose"
 RESULT_DOCX = "result_docx"
 RESULT_FILENAME = "result_filename"
+RESULT_PPTX = "result_pptx"
+RESULT_PPTX_NAME = "result_pptx_name"
+RESULT_SAVED = "result_saved"
 
 FORM_DEFAULTS = {
     "theme": "",
@@ -28,8 +42,16 @@ FORM_DEFAULTS = {
     "duration_minutes": 10,
     "page_count": 4,
     "language": LANGUAGES[0],
+    "output_format": WORD_FORMAT,
+    "detail_level": "Standard",
+    "include_speaker_notes": False,
+    "recent_sources": False,
+    "save_locally": False,
     "extra_instructions": "",
 }
+
+DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+PPTX_MIME = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
 
 
 def main() -> None:
@@ -46,6 +68,11 @@ def main() -> None:
         )
     else:
         st.caption(f"Modèle configuré : {settings.openai_model}")
+    if find_word_template() is not None:
+        st.caption(
+            "Modèle Word détecté : modele_expose.docx. "
+            "Il sert de base au fichier .docx."
+        )
 
     submitted = _render_form()
     _render_reset()
@@ -102,6 +129,37 @@ def _render_form() -> bool:
                 key="page_count",
             )
         st.selectbox("Langue", LANGUAGES, key="language")
+        format_column, detail_column = st.columns(2)
+        with format_column:
+            st.selectbox("Format", FORMATS, key="output_format")
+        with detail_column:
+            st.selectbox(
+                "Niveau de détail",
+                DETAIL_LEVELS,
+                key="detail_level",
+                help=(
+                    "Simple va à l'essentiel. "
+                    "Détaillé développe les exemples et les nuances."
+                ),
+            )
+        st.checkbox(
+            "Inclure les notes de l'orateur",
+            key="include_speaker_notes",
+            help="Ajoute ce que vous pouvez dire à l'oral, dans le Word et dans PowerPoint.",
+        )
+        st.checkbox(
+            "Demander des sources récentes et fiables",
+            key="recent_sources",
+            help=(
+                "Demande des références institutionnelles ou reconnues, "
+                "de préférence de moins de cinq ans. Elles restent à vérifier."
+            ),
+        )
+        st.checkbox(
+            "Enregistrer une copie dans exports/",
+            key="save_locally",
+            help="Écrit aussi le fichier dans le dossier exports/ du projet.",
+        )
         st.text_area(
             "Contraintes ou consignes supplémentaires",
             key="extra_instructions",
@@ -122,54 +180,148 @@ def _reset() -> None:
 
 
 def _clear_result() -> None:
-    st.session_state.pop(RESULT_EXPOSE, None)
-    st.session_state.pop(RESULT_DOCX, None)
-    st.session_state.pop(RESULT_FILENAME, None)
+    for key in (
+        RESULT_EXPOSE,
+        RESULT_DOCX,
+        RESULT_FILENAME,
+        RESULT_PPTX,
+        RESULT_PPTX_NAME,
+        RESULT_SAVED,
+    ):
+        st.session_state.pop(key, None)
 
 
 def _read_request() -> ExposeRequest | None:
     theme = str(st.session_state.theme).strip()
     if not theme:
         return None
-    instructions = str(st.session_state.extra_instructions).strip()
     return ExposeRequest(
         theme=theme,
         audience=str(st.session_state.audience),
         duration_minutes=int(st.session_state.duration_minutes),
         page_count=int(st.session_state.page_count),
         language=str(st.session_state.language),
-        extra_instructions=instructions,
+        extra_instructions=str(st.session_state.extra_instructions).strip(),
+        detail_level=str(st.session_state.detail_level),
+        include_speaker_notes=bool(st.session_state.include_speaker_notes),
+        recent_sources=bool(st.session_state.recent_sources),
     )
 
 
 def _generate(request: ExposeRequest) -> None:
+    output_format = str(st.session_state.output_format)
     try:
         with st.spinner("Génération de votre exposé…"):
             expose = generate_expose(request)
-            document = generate_docx(expose)
+            documents = _build_documents(request, expose, output_format)
     except ExpoPrestoError as exc:
         st.error(str(exc))
         return
     except Exception:
         logging.getLogger(__name__).exception("Erreur inattendue pendant la génération.")
         st.error(
-            "Une erreur inattendue s'est produite. Réessayez. "
-            "Le détail technique est affiché dans le terminal qui lance Streamlit."
+            "La génération s'est interrompue de façon inattendue. "
+            "Aucun fichier n'a été créé. Relancez l'exposé. "
+            "Le détail technique reste dans le terminal."
         )
         return
 
     st.session_state[RESULT_EXPOSE] = expose.model_dump(by_alias=True)
-    st.session_state[RESULT_DOCX] = document
-    st.session_state[RESULT_FILENAME] = build_download_filename(expose.title)
+    st.session_state[RESULT_DOCX] = documents["docx"]
+    st.session_state[RESULT_FILENAME] = documents["docx_name"]
+    st.session_state[RESULT_PPTX] = documents["pptx"]
+    st.session_state[RESULT_PPTX_NAME] = documents["pptx_name"]
+    st.session_state[RESULT_SAVED] = documents["saved"]
+    for message in documents["warnings"]:
+        st.error(message)
+
+
+def _build_documents(
+    request: ExposeRequest,
+    expose: Expose,
+    output_format: str,
+) -> dict:
+    want_word = output_format != POWERPOINT_FORMAT
+    want_pptx = output_format != WORD_FORMAT
+    docx_bytes = None
+    pptx_bytes = None
+    warnings: list[str] = []
+    common = {
+        "include_speaker_notes": request.include_speaker_notes,
+        "audience": request.audience,
+        "duration_minutes": request.duration_minutes,
+    }
+    if want_word:
+        try:
+            docx_bytes = generate_docx(
+                expose,
+                template_path=find_word_template(),
+                **common,
+            )
+        except ExportError as exc:
+            warnings.append(str(exc))
+    if want_pptx:
+        try:
+            pptx_bytes = generate_pptx(expose, **common)
+        except ExportError as exc:
+            warnings.append(str(exc))
+    if want_word and want_pptx and docx_bytes is None and pptx_bytes is None:
+        raise ExportError(
+            "Ni le document Word ni le diaporama n'ont pu être créés. "
+            + " ".join(warnings)
+        )
+    if want_word and not want_pptx and docx_bytes is None:
+        raise ExportError(warnings[0] if warnings else "Le document Word n'a pas pu être créé.")
+    if want_pptx and not want_word and pptx_bytes is None:
+        raise ExportError(warnings[0] if warnings else "Le diaporama n'a pas pu être créé.")
+
+    docx_name = build_download_filename(expose.title, ".docx") if docx_bytes else None
+    pptx_name = build_download_filename(expose.title, ".pptx") if pptx_bytes else None
+    saved = _save_copies(
+        bool(st.session_state.save_locally),
+        docx_bytes,
+        docx_name,
+        pptx_bytes,
+        pptx_name,
+        warnings,
+    )
+    return {
+        "docx": docx_bytes,
+        "docx_name": docx_name,
+        "pptx": pptx_bytes,
+        "pptx_name": pptx_name,
+        "saved": saved,
+        "warnings": warnings,
+    }
+
+
+def _save_copies(
+    enabled: bool,
+    docx_bytes: bytes | None,
+    docx_name: str | None,
+    pptx_bytes: bytes | None,
+    pptx_name: str | None,
+    warnings: list[str],
+) -> list[str]:
+    if not enabled:
+        return []
+    saved = []
+    for content, filename in ((docx_bytes, docx_name), (pptx_bytes, pptx_name)):
+        if content is None or filename is None:
+            continue
+        try:
+            path = save_local_copy(content, filename)
+        except ExportError as exc:
+            warnings.append(str(exc))
+            continue
+        saved.append(f"exports/{path.name}")
+    return saved
 
 
 def _render_result() -> None:
     payload = st.session_state.get(RESULT_EXPOSE)
-    document = st.session_state.get(RESULT_DOCX)
-    filename = st.session_state.get(RESULT_FILENAME)
-    if not payload or document is None or not filename:
+    if not payload:
         return
-
     expose = Expose.model_validate(payload)
     st.success("Votre exposé est prêt.")
     st.header(expose.title)
@@ -179,12 +331,29 @@ def _render_result() -> None:
     for index, section in enumerate(expose.sections, start=1):
         st.markdown(f"{index}. {section.title}")
 
-    st.download_button(
-        label="Télécharger l'exposé (.docx)",
-        data=document,
-        file_name=filename,
-        mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-    )
+    document = st.session_state.get(RESULT_DOCX)
+    filename = st.session_state.get(RESULT_FILENAME)
+    if document is not None and filename:
+        st.download_button(
+            label="Télécharger l'exposé (.docx)",
+            data=document,
+            file_name=filename,
+            mime=DOCX_MIME,
+            key="download_docx",
+        )
+    slideshow = st.session_state.get(RESULT_PPTX)
+    slideshow_name = st.session_state.get(RESULT_PPTX_NAME)
+    if slideshow is not None and slideshow_name:
+        st.download_button(
+            label="Télécharger le diaporama (.pptx)",
+            data=slideshow,
+            file_name=slideshow_name,
+            mime=PPTX_MIME,
+            key="download_pptx",
+        )
+    saved = st.session_state.get(RESULT_SAVED) or []
+    for path in saved:
+        st.success(f"Copie enregistrée : {path}")
 
 
 if __name__ == "__main__":
