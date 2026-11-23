@@ -1,23 +1,45 @@
 """Modèles Pydantic du JSON renvoyé par l'IA."""
 
+import re
 from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field
 
-NonEmptyText = Annotated[str, Field(min_length=1)]
+# XML 1.0 refuse NULL et la plupart des caractères de contrôle.
+_ILLEGAL_XML_CHARS = re.compile(
+    r"[^\x09\x0A\x0D\x20-\uD7FF\uE000-\uFFFD\U00010000-\U0010FFFF]"
+)
+
+
+def _strip_illegal_xml(value: object) -> object:
+    if isinstance(value, str):
+        return _ILLEGAL_XML_CHARS.sub("", value)
+    return value
+
+
+NonEmptyText = Annotated[
+    str,
+    BeforeValidator(_strip_illegal_xml),
+    Field(min_length=1),
+]
+PlainText = Annotated[str, BeforeValidator(_strip_illegal_xml)]
 
 
 class StrictModel(BaseModel):
-    """Refuse les clés inconnues et ignore les espaces superflus."""
+    """Refuse les clés inconnues, les conversions de type et les espaces superflus."""
 
-    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    model_config = ConfigDict(
+        extra="forbid",
+        strict=True,
+        str_strip_whitespace=True,
+    )
 
 
 class Source(StrictModel):
     """Source proposée, à vérifier par l'utilisateur."""
 
     title: NonEmptyText = Field(alias="titre")
-    url: str = ""
+    url: PlainText
     comment: NonEmptyText = Field(alias="commentaire")
 
 

@@ -34,6 +34,16 @@ def test_document_contains_the_expose_structure() -> None:
     assert payload.startswith(b"PK")
 
 
+def test_control_characters_still_produce_a_valid_document() -> None:
+    payload = valid_payload()
+    payload["titre"] = "L'eau\x00"
+    expose = Expose.model_validate(payload)
+
+    document = Document(BytesIO(generate_docx(expose)))
+
+    assert any(paragraph.text == "L'eau" for paragraph in document.paragraphs)
+
+
 def test_download_filename_is_ascii_and_safe() -> None:
     assert build_download_filename("L'eau, un bien commun !") == "l-eau-un-bien-commun.docx"
     assert build_download_filename("***") == "expose.docx"

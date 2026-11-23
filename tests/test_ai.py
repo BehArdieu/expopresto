@@ -13,6 +13,7 @@ from core.ai import (
     InvalidAIResponseError,
     MissingAPIKeyError,
     describe_openai_status,
+    build_user_prompt,
     generate_expose,
     parse_expose,
 )
@@ -29,6 +30,22 @@ def _request() -> ExposeRequest:
         language="Français",
         extra_instructions="",
     )
+
+
+def test_prompt_asks_for_the_exact_french_keys() -> None:
+    prompt = build_user_prompt(_request())
+
+    for key in (
+        "titre",
+        "sous_titre",
+        "introduction",
+        "paragraphes",
+        "puces",
+        "conclusion",
+        "commentaire",
+    ):
+        assert f'"{key}"' in prompt
+    assert "Le mot string ne doit apparaître dans aucune valeur." in prompt
 
 
 def test_parse_expose_accepts_raw_json() -> None:

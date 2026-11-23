@@ -43,7 +43,7 @@ Sous Windows :
 copy .env.example .env
 ```
 
-Renseignez votre propre clé. Elle n’est jamais écrite dans le code.
+Renseignez votre propre clé. Elle n’est jamais écrite dans le code. Le fichier `.env` est lu à côté de `app.py`. Si l’une de ces variables est déjà définie dans le terminal, elle prend le pas sur le fichier.
 
 ```env
 OPENAI_API_KEY=sk-...
@@ -67,10 +67,10 @@ Si vous modifiez `.env` pendant que l’application tourne, arrêtez-la puis rel
 
 OpenAI répond `429 Too Many Requests` quand le compte ne peut pas traiter l’appel. Expo Presto affiche alors le détail renvoyé par l’API.
 
-- Le détail parle de quota ou de facturation : le crédit est à zéro. Ouvrez [la page de facturation](https://platform.openai.com/settings/organization/billing), ajoutez un moyen de paiement et du crédit, attendez quelques minutes, puis relancez la génération.
+- Le détail parle de quota ou de facturation : le solde est à zéro. Une carte enregistrée sans crédit produit la même erreur. Ouvrez [la page de facturation](https://platform.openai.com/settings/organization/billing), ajoutez du crédit, attendez quelques minutes, puis relancez la génération.
 - Le détail parle d’une limite de débit : attendez une minute et réessayez. Vous pouvez aussi réduire le nombre de pages, ou choisir un autre modèle avec `OPENAI_MODEL`.
 
-Les trois requêtes qui se suivent dans le terminal sont les essais automatiques du SDK. L’application ne les relance plus : un crédit épuisé resterait refusé.
+L’appel refusé n’est pas rejoué. Un succès apparaît dans le terminal comme une seule ligne `HTTP/1.1 200 OK`.
 
 ## Lancement
 
@@ -85,7 +85,7 @@ Streamlit affiche une adresse locale, en général `http://localhost:8501`.
 ## Utilisation
 
 1. Saisissez le thème de l’exposé.
-2. Choisissez le public, la durée, le nombre de pages et la langue.
+2. Choisissez le public, la durée (de 1 à 90 minutes), le nombre de pages (de 1 à 20) et la langue.
 3. Ajoutez, si besoin, des consignes supplémentaires.
 4. Cliquez sur **Générer l’exposé**.
 5. Relisez le titre, le sous-titre et le plan, puis téléchargez le fichier Word.
@@ -104,7 +104,7 @@ Le texte généré peut contenir des oublis, des simplifications ou des sources 
 
 ## Tests
 
-Les tests ne contactent pas l’API OpenAI.
+Les tests ne contactent pas l’API OpenAI. Lancez-les avec l’environnement virtuel activé :
 
 ```bash
 pytest
