@@ -11,7 +11,6 @@ from openai import (
     APITimeoutError,
     OpenAI,
     OpenAIError,
-    RateLimitError,
 )
 from pydantic import ValidationError
 
@@ -125,7 +124,8 @@ def generate_expose(request: ExposeRequest) -> Expose:
             "fichier .env, puis relancez l'application."
         )
 
-    client = OpenAI(api_key=settings.openai_api_key, timeout=120.0)
+    # Un 429 de crédit épuisé reste un 429 si on le rejoue. On échoue tout de suite.
+    client = OpenAI(api_key=settings.openai_api_key, timeout=120.0, max_retries=0)
     try:
         completion = client.chat.completions.create(
             model=settings.openai_model,
@@ -146,17 +146,14 @@ def generate_expose(request: ExposeRequest) -> Expose:
         raise AIGenerationError(
             "Impossible de joindre l'API OpenAI. Vérifiez votre connexion, puis réessayez."
         ) from exc
-    except RateLimitError as exc:
-        logger.warning("Quota OpenAI atteint.")
-        raise AIGenerationError(
-            "Le quota de l'API OpenAI est atteint. Attendez un moment, puis réessayez."
-        ) from exc
     except APIStatusError as exc:
-        logger.warning("Erreur HTTP OpenAI %s.", exc.status_code)
-        raise AIGenerationError(
-            f"L'API OpenAI a renvoyé une erreur ({exc.status_code}). "
-            "Vérifiez la clé API, le modèle configuré et votre quota."
-        ) from exc
+        logger.warning(
+            "Erreur HTTP OpenAI %s code=%s : %s",
+            exc.status_code,
+            exc.code,
+            exc.message,
+        )
+        raise AIGenerationError(describe_openai_status(exc, settings.openai_model)) from exc
     except OpenAIError as exc:
         logger.warning("Erreur OpenAI : %s", type(exc).__name__)
         raise AIGenerationError(
@@ -266,6 +263,92 @@ def _french_error(error_type: str) -> str:
         "model_type": "un objet est attendu",
     }
     return messages.get(error_type, "valeur invalide")
+
+
+def describe_openai_status(error: APIStatusError, model: str) -> str:
+    """Traduit une erreur HTTP OpenAI en consigne actionnable."""
+    code = (error.code or "").strip().lower()
+    detail = _error_detail(error)
+    lowered = f"{code} {detail}".lower()
+
+    if error.status_code == 429 and _is_exhausted_quota(lowered):
+        return (
+            "OpenAI a refusé la génération : le crédit du compte est épuisé "
+            f"pour le modèle {model}. "
+            "Ajoutez un moyen de paiement et du crédit sur "
+            "https://platform.openai.com/settings/organization/billing. "
+            "Le crédit peut mettre quelques minutes à apparaître. "
+            "Relancer la génération sans crédit reproduira la même erreur."
+            + _detail_suffix(detail)
+        )
+    if error.status_code == 429 and _is_temporary_rate_limit(lowered):
+        return (
+            "OpenAI limite temporairement le nombre d'appels "
+            f"pour le modèle {model}. "
+            "Attendez une minute, puis cliquez de nouveau sur Générer l'exposé. "
+            "Si cela se reproduit, réduisez le nombre de pages ou indiquez un autre "
+            "modèle dans OPENAI_MODEL."
+            + _detail_suffix(detail)
+        )
+    if error.status_code == 429:
+        return (
+            "OpenAI a refusé la requête (erreur 429) "
+            f"pour le modèle {model}. "
+            "Si le détail parle de quota ou de facturation, ajoutez du crédit sur "
+            "https://platform.openai.com/settings/organization/billing. "
+            "S'il parle d'une limite de débit, attendez une minute puis réessayez."
+            + _detail_suffix(detail)
+        )
+    if error.status_code == 401:
+        return (
+            "OpenAI refuse la clé API. Vérifiez OPENAI_API_KEY dans le fichier .env, "
+            "puis relancez l'application."
+            + _detail_suffix(detail)
+        )
+    if error.status_code == 404:
+        return (
+            f"Le modèle « {model} » est introuvable pour cette clé. "
+            "Corrigez OPENAI_MODEL dans le fichier .env, ou laissez cette ligne vide, "
+            "puis relancez l'application."
+            + _detail_suffix(detail)
+        )
+    if detail:
+        return f"L'API OpenAI a renvoyé une erreur ({error.status_code}). {_detail_suffix(detail).strip()}"
+    return (
+        f"L'API OpenAI a renvoyé une erreur ({error.status_code}). "
+        "Vérifiez la clé API, le modèle configuré et le crédit du compte."
+    )
+
+
+def _error_detail(error: APIStatusError) -> str:
+    message = ""
+    if isinstance(error.body, dict):
+        raw_message = error.body.get("message")
+        if isinstance(raw_message, str):
+            message = raw_message
+    if not message:
+        message = error.message or ""
+    compact = " ".join(message.split())
+    return compact[:400]
+
+
+def _detail_suffix(detail: str) -> str:
+    if not detail:
+        return ""
+    return f"\n\nDétail OpenAI : {detail}"
+
+
+def _is_exhausted_quota(lowered: str) -> bool:
+    markers = (
+        "insufficient_quota",
+        "exceeded your current quota",
+        "check your plan and billing",
+    )
+    return any(marker in lowered for marker in markers)
+
+
+def _is_temporary_rate_limit(lowered: str) -> bool:
+    return "rate_limit" in lowered or "rate limit" in lowered
 
 
 def _max_tokens(page_count: int) -> int:
