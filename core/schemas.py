@@ -48,8 +48,8 @@ class Section(StrictModel):
 
     title: NonEmptyText = Field(alias="titre")
     paragraphs: list[NonEmptyText] = Field(alias="paragraphes", min_length=1)
-    bullets: list[NonEmptyText] = Field(alias="puces")
-    notes: list[NonEmptyText] = Field(default_factory=list, alias="notes")
+    bullets: list[NonEmptyText] = Field(alias="puces", max_length=4)
+    notes: list[NonEmptyText] = Field(alias="notes", min_length=1, max_length=3)
 
 
 class Expose(StrictModel):
@@ -59,13 +59,20 @@ class Expose(StrictModel):
     subtitle: NonEmptyText = Field(alias="sous_titre")
     introduction: list[NonEmptyText] = Field(min_length=1)
     introduction_notes: list[NonEmptyText] = Field(
-        default_factory=list,
         alias="notes_introduction",
+        min_length=1,
+        max_length=3,
     )
-    sections: list[Section] = Field(min_length=1)
+    sections: list[Section] = Field(min_length=3, max_length=6)
     conclusion: list[NonEmptyText] = Field(min_length=1)
     conclusion_notes: list[NonEmptyText] = Field(
-        default_factory=list,
         alias="notes_conclusion",
+        min_length=1,
+        max_length=3,
+    )
+    audience_questions: list[NonEmptyText] = Field(
+        alias="questions_public",
+        min_length=3,
+        max_length=3,
     )
     sources: list[Source] = Field(min_length=1)

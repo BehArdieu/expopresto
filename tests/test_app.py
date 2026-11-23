@@ -90,7 +90,8 @@ def test_successful_generation_offers_a_docx_download(monkeypatch) -> None:
     assert app.success[0].value == "Votre exposé est prêt."
     assert app.header[0].value == "L'eau dans la ville"
     assert app.metric[0].label == "Sections générées"
-    assert app.metric[0].value == "1"
+    assert app.metric[0].value == "3"
+    assert any("Temps de parole estimé" in item.value for item in app.caption)
     assert any("D'où vient l'eau" in item.value for item in app.markdown)
     download = app.download_button[0]
     assert download.label == "Télécharger l'exposé (.docx)"

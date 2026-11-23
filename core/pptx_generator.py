@@ -76,7 +76,14 @@ def generate_pptx(
     _add_content_slide(
         presentation,
         layout,
-        "Sources",
+        "Questions possibles du public",
+        list(expose.audience_questions),
+        [],
+    )
+    _add_content_slide(
+        presentation,
+        layout,
+        "Sources à vérifier",
         _source_lines(expose),
         [],
     )
@@ -225,7 +232,7 @@ def _add_text(
 def _plan(expose: Expose) -> list[str]:
     entries = ["Introduction"]
     entries.extend(section.title for section in expose.sections)
-    entries.extend(("Conclusion", "Sources"))
+    entries.extend(("Conclusion", "Questions possibles du public", "Sources à vérifier"))
     return [f"{index}. {entry}" for index, entry in enumerate(entries, start=1)]
 
 

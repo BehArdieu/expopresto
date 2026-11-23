@@ -94,9 +94,9 @@ Streamlit affiche une adresse locale, en général `http://localhost:8501`.
 8. Relisez le titre, le sous-titre et le plan, puis téléchargez le ou les fichiers.
 9. **Réinitialiser** efface le formulaire et le dernier document généré.
 
-Le document Word contient une page de garde, un sommaire, l’introduction, le développement, la conclusion et les sources. Le pied de page reprend le titre de l’exposé. Le nombre de pages demandé vise le corps du texte. Les titres fixes de la mise en page restent en français ; le texte rédigé suit la langue choisie.
+Le document Word contient une page de garde avec le temps de parole estimé, un sommaire, l’introduction, le développement, la conclusion, les notes pour l’orateur, trois questions possibles du public et les sources à vérifier. Le pied de page reprend le titre de l’exposé. Le nombre de pages demandé vise le corps du texte. Les titres fixes de la mise en page restent en français ; le texte rédigé suit la langue choisie.
 
-Les notes de l’orateur, si vous les demandez, apparaissent dans le Word et dans le volet de notes de PowerPoint. Les sources récentes restent des pistes à vérifier : l’application ne garantit ni la date ni le lien.
+Les notes de l’orateur figurent toujours dans le Word. Si vous cochez l’option, elles sont aussi placées à côté du texte et dans le volet de notes de PowerPoint. Les sources restent des pistes à vérifier avant utilisation : l’application ne garantit ni la date ni le lien.
 
 ### Modèle Word
 

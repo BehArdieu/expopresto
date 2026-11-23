@@ -8,6 +8,7 @@ from core.ai import (
     ExpoPrestoError,
     ExportError,
     ExposeRequest,
+    estimate_speaking_minutes,
     generate_expose,
 )
 from core.config import load_settings
@@ -145,7 +146,10 @@ def _render_form() -> bool:
         st.checkbox(
             "Inclure les notes de l'orateur",
             key="include_speaker_notes",
-            help="Ajoute ce que vous pouvez dire à l'oral, dans le Word et dans PowerPoint.",
+            help=(
+                "Ajoute aussi ces notes à côté du texte et dans le volet PowerPoint. "
+                "Le document Word contient toujours une section Notes pour l'orateur."
+            ),
         )
         st.checkbox(
             "Demander des sources récentes et fiables",
@@ -327,6 +331,8 @@ def _render_result() -> None:
     st.header(expose.title)
     st.markdown(f"*{expose.subtitle}*")
     st.metric("Sections générées", len(expose.sections))
+    minutes = estimate_speaking_minutes(expose, str(st.session_state.get("audience", "")))
+    st.caption(f"Temps de parole estimé : environ {minutes} minutes.")
     st.subheader("Aperçu du plan")
     for index, section in enumerate(expose.sections, start=1):
         st.markdown(f"{index}. {section.title}")
