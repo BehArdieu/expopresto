@@ -2,10 +2,12 @@
 
 import os
 from dataclasses import dataclass
+from pathlib import Path
 
 from dotenv import load_dotenv
 
 DEFAULT_MODEL = "gpt-6.2-sol"
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
 
 @dataclass(frozen=True)
@@ -16,9 +18,17 @@ class Settings:
     openai_model: str
 
 
+def env_file() -> Path:
+    """Chemin du fichier .env placé à côté de app.py."""
+    return PROJECT_ROOT / ".env"
+
+
 def load_settings() -> Settings:
-    """Lit la clé API et le modèle. Une clé absente reste une chaîne vide."""
-    load_dotenv()
+    """Lit la clé API et le modèle. Une clé absente reste une chaîne vide.
+
+    Une variable déjà présente dans le terminal garde la priorité sur le fichier.
+    """
+    load_dotenv(env_file())
     api_key = os.getenv("OPENAI_API_KEY", "").strip()
     model = os.getenv("OPENAI_MODEL", "").strip() or DEFAULT_MODEL
     return Settings(openai_api_key=api_key, openai_model=model)

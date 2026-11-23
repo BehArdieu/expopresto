@@ -61,6 +61,31 @@ def test_blank_text_and_unknown_key_are_rejected() -> None:
         Expose.model_validate(extra_key)
 
 
+def test_wrong_types_and_missing_url_are_rejected() -> None:
+    numeric_title = valid_payload()
+    numeric_title["titre"] = 12
+    with pytest.raises(ValidationError):
+        Expose.model_validate(numeric_title)
+
+    missing_url = valid_payload()
+    del missing_url["sources"][0]["url"]
+    with pytest.raises(ValidationError) as caught:
+        Expose.model_validate(missing_url)
+
+    assert any(error["loc"] == ("sources", 0, "url") for error in caught.value.errors())
+
+
+def test_control_characters_are_removed() -> None:
+    payload = valid_payload()
+    payload["titre"] = "Eau\x00 vive"
+    payload["sections"][0]["puces"] = ["Cap\x01tage"]
+
+    expose = Expose.model_validate(payload)
+
+    assert expose.title == "Eau vive"
+    assert expose.sections[0].bullets == ["Captage"]
+
+
 def test_empty_url_is_accepted_and_whitespace_is_stripped() -> None:
     payload = valid_payload()
     payload["sources"][0]["url"] = "  "
