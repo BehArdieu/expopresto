@@ -25,7 +25,12 @@ def test_form_shows_the_requested_controls() -> None:
     assert "relu" in app.info[0].value
     assert "vérifier" in app.info[0].value
     assert app.text_input[0].label == "Thème de l'exposé"
-    assert [box.label for box in app.selectbox] == ["Public visé", "Langue"]
+    assert [box.label for box in app.selectbox] == [
+        "Public visé",
+        "Langue",
+        "Format",
+        "Niveau de détail",
+    ]
     assert app.selectbox[0].value == "Collège"
     assert list(app.selectbox[0].options) == [
         "Collège",
@@ -34,6 +39,18 @@ def test_form_shows_the_requested_controls() -> None:
         "Professionnel",
     ]
     assert app.selectbox[1].value == "Français"
+    assert app.selectbox[2].value == "Word (.docx)"
+    assert list(app.selectbox[2].options) == [
+        "Word (.docx)",
+        "PowerPoint (.pptx)",
+        "Word et PowerPoint",
+    ]
+    assert app.selectbox[3].value == "Standard"
+    assert [box.label for box in app.checkbox] == [
+        "Inclure les notes de l'orateur",
+        "Demander des sources récentes et fiables",
+        "Enregistrer une copie dans exports/",
+    ]
     assert [field.label for field in app.number_input] == [
         "Durée de l'exposé en minutes",
         "Nombre de pages souhaité",
@@ -78,6 +95,25 @@ def test_successful_generation_offers_a_docx_download(monkeypatch) -> None:
     download = app.download_button[0]
     assert download.label == "Télécharger l'exposé (.docx)"
     assert download.proto.url.endswith(".docx")
+
+
+def test_both_formats_offer_word_and_powerpoint(monkeypatch) -> None:
+    monkeypatch.setattr(
+        "core.ai.generate_expose",
+        lambda request: Expose.model_validate(valid_payload()),
+    )
+    app = _app()
+    app.session_state["theme"] = "L'eau dans la ville"
+    app.session_state["output_format"] = "Word et PowerPoint"
+    app.session_state["include_speaker_notes"] = True
+    app.run()
+    app.button(key=GENERATE).click().run()
+
+    labels = [button.label for button in app.download_button]
+    assert labels == [
+        "Télécharger l'exposé (.docx)",
+        "Télécharger le diaporama (.pptx)",
+    ]
 
 
 def test_api_error_is_visible_and_reset_clears_the_form(monkeypatch) -> None:

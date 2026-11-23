@@ -16,7 +16,9 @@ from core.ai import (
     build_user_prompt,
     generate_expose,
     parse_expose,
+    require_speaker_notes,
 )
+from core.schemas import Expose
 from core.config import Settings
 from tests.test_schemas import valid_payload
 
@@ -46,6 +48,33 @@ def test_prompt_asks_for_the_exact_french_keys() -> None:
     ):
         assert f'"{key}"' in prompt
     assert "Le mot string ne doit apparaître dans aucune valeur." in prompt
+
+
+def test_prompt_mentions_detail_level_and_recent_sources() -> None:
+    request = ExposeRequest(
+        theme="L'eau",
+        audience="Lycée",
+        duration_minutes=8,
+        page_count=3,
+        language="Français",
+        extra_instructions="",
+        detail_level="Détaillé",
+        recent_sources=True,
+        include_speaker_notes=True,
+    )
+    prompt = build_user_prompt(request)
+
+    assert "Niveau de détail détaillé" in prompt
+    assert "sources récentes et fiables" in prompt
+    assert "notes_introduction" in prompt
+    assert "moins de cinq ans" in prompt
+
+
+def test_missing_speaker_notes_are_explained() -> None:
+    expose = Expose.model_validate(valid_payload())
+
+    with pytest.raises(InvalidAIResponseError, match="notes_introduction"):
+        require_speaker_notes(expose)
 
 
 def test_parse_expose_accepts_raw_json() -> None:

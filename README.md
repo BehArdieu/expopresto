@@ -86,12 +86,29 @@ Streamlit affiche une adresse locale, en général `http://localhost:8501`.
 
 1. Saisissez le thème de l’exposé.
 2. Choisissez le public, la durée (de 1 à 90 minutes), le nombre de pages (de 1 à 20) et la langue.
-3. Ajoutez, si besoin, des consignes supplémentaires.
-4. Cliquez sur **Générer l’exposé**.
-5. Relisez le titre, le sous-titre et le plan, puis téléchargez le fichier Word.
-6. **Réinitialiser** efface le formulaire et le dernier document généré.
+3. Choisissez le format : Word, PowerPoint, ou les deux.
+4. Choisissez le niveau de détail : simple, standard ou détaillé.
+5. Cochez, si besoin, les notes de l’orateur, les sources récentes et fiables, et la copie dans `exports/`.
+6. Ajoutez, si besoin, des consignes supplémentaires.
+7. Cliquez sur **Générer l’exposé**.
+8. Relisez le titre, le sous-titre et le plan, puis téléchargez le ou les fichiers.
+9. **Réinitialiser** efface le formulaire et le dernier document généré.
 
-Le document contient une page de garde, un sommaire, l’introduction, les sections, la conclusion et les sources. Le nombre de pages demandé vise le corps du texte. La page de garde, le sommaire et les sources s’y ajoutent. Les titres fixes de la mise en page restent en français ; le texte rédigé suit la langue choisie.
+Le document Word contient une page de garde, un sommaire, l’introduction, le développement, la conclusion et les sources. Le pied de page reprend le titre de l’exposé. Le nombre de pages demandé vise le corps du texte. Les titres fixes de la mise en page restent en français ; le texte rédigé suit la langue choisie.
+
+Les notes de l’orateur, si vous les demandez, apparaissent dans le Word et dans le volet de notes de PowerPoint. Les sources récentes restent des pistes à vérifier : l’application ne garantit ni la date ni le lien.
+
+### Modèle Word
+
+Si un fichier `modele_expose.docx` est placé à côté de `app.py`, il sert de base au `.docx` : styles, marges et pied de page déjà présents sont conservés, puis le contenu de l’exposé est ajouté. Le titre de l’exposé est ajouté au pied de page s’il n’y figure pas.
+
+Sans ce fichier, Expo Presto utilise sa mise en page : marges de 2,5 cm, interligne 1,15, titres hiérarchisés et pied de page avec le titre.
+
+Le modèle doit être un vrai document Word, de préférence avec les styles standard (Titre, Titre 1, Titre 2, Titre 3, Normal, Liste à puces). S’il est illisible, l’interface le dit et le document Word n’est pas produit.
+
+### Copies locales
+
+L’option « Enregistrer une copie dans exports/ » écrit le fichier dans le dossier `exports/` du projet, avec la date dans le nom. Ce dossier ne remplace pas le téléchargement. Il est ignoré par Git.
 
 ## Vérification
 
@@ -118,9 +135,10 @@ core/config.py          Variables d'environnement
 core/ai.py              Appel OpenAI et prompt
 core/schemas.py         Validation Pydantic
 core/docx_generator.py  Fichier Word
+core/pptx_generator.py  Diaporama PowerPoint
 tests/                  Validation, mise en page et parcours de l'interface
 ```
 
 ## Limites de cette version
 
-Pas de comptes utilisateurs, pas de base de données, pas d’historique. Chaque génération est indépendante et le fichier reste dans votre navigateur jusqu’au téléchargement.
+Pas de comptes utilisateurs et pas de base de données. Chaque génération est indépendante. Le téléchargement reste proposé dans le navigateur. Une copie n’est écrite dans `exports/` que si l’option est cochée.
