@@ -104,6 +104,51 @@ class InvalidAIResponseError(ExpoPrestoError):
     """La réponse n'est pas un JSON exploitable."""
 
 
+class ExportError(ExpoPrestoError):
+    """Le contenu est prêt, mais un fichier n'a pas pu être créé."""
+
+
+DETAIL_GUIDANCE = {
+    "Simple": (
+        "Niveau de détail simple : phrases courtes, une idée par paragraphe, "
+        "peu de puces, pas de digression."
+    ),
+    "Standard": (
+        "Niveau de détail standard : paragraphes développés, exemples concrets "
+        "et quelques puces pour les points clés."
+    ),
+    "Détaillé": (
+        "Niveau de détail détaillé : davantage de nuances, d'exemples et de puces, "
+        "tout en restant clair pour le public visé."
+    ),
+}
+DETAIL_WORD_FACTOR = {"Simple": 0.7, "Standard": 1.0, "Détaillé": 1.35}
+
+JSON_SHAPE_WITH_NOTES = """{
+  "titre": "string",
+  "sous_titre": "string",
+  "introduction": ["string"],
+  "notes_introduction": ["string"],
+  "sections": [
+    {
+      "titre": "string",
+      "paragraphes": ["string"],
+      "puces": ["string"],
+      "notes": ["string"]
+    }
+  ],
+  "conclusion": ["string"],
+  "notes_conclusion": ["string"],
+  "sources": [
+    {
+      "titre": "string",
+      "url": "string ou chaîne vide",
+      "commentaire": "string"
+    }
+  ]
+}"""
+
+
 @dataclass(frozen=True)
 class ExposeRequest:
     """Paramètres saisis par l'utilisateur."""
@@ -114,6 +159,9 @@ class ExposeRequest:
     page_count: int
     language: str
     extra_instructions: str
+    detail_level: str = "Standard"
+    include_speaker_notes: bool = False
+    recent_sources: bool = False
 
 
 def generate_expose(request: ExposeRequest) -> Expose:
@@ -135,17 +183,23 @@ def generate_expose(request: ExposeRequest) -> Expose:
                 {"role": "user", "content": build_user_prompt(request)},
             ],
             response_format={"type": "json_object"},
-            max_completion_tokens=_max_tokens(request.page_count),
+            max_completion_tokens=_max_tokens(
+                request.page_count,
+                request.detail_level,
+                request.include_speaker_notes,
+            ),
         )
     except APITimeoutError as exc:
         logger.warning("Délai dépassé lors de l'appel OpenAI.")
         raise AIGenerationError(
-            "L'appel à l'API OpenAI a expiré. Réessayez dans un instant."
+            "L'appel à l'API OpenAI a expiré. Aucun fichier n'a été créé. "
+            "Réessayez dans un instant."
         ) from exc
     except APIConnectionError as exc:
         logger.warning("Connexion à l'API OpenAI impossible.")
         raise AIGenerationError(
-            "Impossible de joindre l'API OpenAI. Vérifiez votre connexion, puis réessayez."
+            "Impossible de joindre l'API OpenAI. Aucun fichier n'a été créé. "
+            "Vérifiez votre connexion, puis réessayez."
         ) from exc
     except APIStatusError as exc:
         logger.warning(
@@ -168,17 +222,24 @@ def generate_expose(request: ExposeRequest) -> Expose:
     refusal = getattr(message, "refusal", None)
     if refusal:
         raise AIGenerationError(
-            "L'IA a refusé de traiter ce thème. Reformulez la demande."
+            "L'IA a refusé de traiter ce thème. Aucun fichier n'a été créé. "
+            "Reformulez la demande."
         )
     if choice.finish_reason == "length":
         raise InvalidAIResponseError(
-            "La réponse de l'IA a été coupée avant la fin. "
-            "Réduisez le nombre de pages, puis relancez la génération."
+            "La réponse de l'IA a été coupée avant la fin. Aucun fichier n'a été créé. "
+            "Réduisez le nombre de pages ou le niveau de détail, puis relancez la génération."
         )
     if not message.content:
-        raise InvalidAIResponseError("L'API OpenAI a renvoyé une réponse vide.")
+        raise InvalidAIResponseError(
+            "L'API OpenAI a renvoyé une réponse vide. Aucun fichier n'a été créé. "
+            "Relancez la génération."
+        )
 
-    return parse_expose(message.content)
+    expose = parse_expose(message.content)
+    if request.include_speaker_notes:
+        require_speaker_notes(expose)
+    return expose
 
 
 def build_user_prompt(request: ExposeRequest) -> str:
@@ -188,20 +249,28 @@ def build_user_prompt(request: ExposeRequest) -> str:
         request.audience,
         "Adapte le vocabulaire et la profondeur à ce public.",
     )
+    detail = DETAIL_GUIDANCE.get(request.detail_level, DETAIL_GUIDANCE["Standard"])
+    factor = DETAIL_WORD_FACTOR.get(request.detail_level, 1.0)
     section_count = max(2, min(8, request.page_count))
-    word_target = request.page_count * WORDS_PER_PAGE
+    word_target = round(request.page_count * WORDS_PER_PAGE * factor)
     speaking_rate = WORDS_PER_MINUTE.get(request.audience, 140)
     oral_words = request.duration_minutes * speaking_rate
+    source_rule = _source_rule(request.recent_sources)
+    notes_rule = _notes_rule(request.include_speaker_notes)
+    shape = JSON_SHAPE_WITH_NOTES if request.include_speaker_notes else JSON_SHAPE
 
     return f"""Rédige un exposé avec les consignes suivantes.
 
 Thème : {request.theme.strip()}
 Public visé : {request.audience}
 Niveau de langue : {guidance}
+{detail}
 Langue du contenu : {request.language}
 Durée orale : {request.duration_minutes} minutes, soit environ {oral_words} mots prononcés à un rythme adapté à ce public.
 Nombre de pages du corps : {request.page_count}. Vise environ {word_target} mots pour l'introduction, les sections et la conclusion. La page de garde, le sommaire et les sources sont ajoutés ensuite et ne comptent pas dans ce total.
 Nombre de sections à viser : {section_count}. Tu peux t'en écarter légèrement si le sujet l'exige, sans descendre sous 2.
+{source_rule}
+{notes_rule}
 Contraintes supplémentaires : {constraints}
 
 Le corps du texte (titres, paragraphes, puces, commentaires de sources) est rédigé en {request.language}.
@@ -209,7 +278,7 @@ Les clés du JSON restent exactement celles du schéma.
 Remplace chaque « string » par le vrai texte. Le mot string ne doit apparaître dans aucune valeur.
 
 Renvoie uniquement cet objet JSON :
-{JSON_SHAPE}
+{shape}
 """
 
 
@@ -231,11 +300,13 @@ def _load_json_object(raw_content: str) -> dict:
         payload = json.loads(text)
     except json.JSONDecodeError as exc:
         raise InvalidAIResponseError(
-            "La réponse de l'IA n'est pas un JSON valide. Relancez la génération."
+            "La réponse de l'IA n'est pas un JSON valide. Aucun fichier n'a été créé. "
+            "Relancez la génération. Si cela se répète, réduisez le nombre de pages."
         ) from exc
     if not isinstance(payload, dict):
         raise InvalidAIResponseError(
-            "La réponse de l'IA n'est pas un objet JSON. Relancez la génération."
+            "La réponse de l'IA n'est pas un objet JSON. Aucun fichier n'a été créé. "
+            "Relancez la génération."
         )
     return payload
 
@@ -249,7 +320,7 @@ def _format_validation_error(error: ValidationError) -> str:
     return (
         "La réponse de l'IA ne respecte pas le format attendu :\n\n"
         f"{body}\n\n"
-        "Relancez la génération."
+        "Aucun fichier n'a été créé. Relancez la génération."
     )
 
 
@@ -356,5 +427,56 @@ def _is_temporary_rate_limit(lowered: str) -> bool:
     return "rate_limit" in lowered or "rate limit" in lowered
 
 
-def _max_tokens(page_count: int) -> int:
-    return min(12000, 1500 + page_count * 800)
+def require_speaker_notes(expose: Expose) -> None:
+    """Signale des notes d'orateur absentes lorsque l'option a été demandée."""
+    missing = []
+    if not expose.introduction_notes:
+        missing.append("notes_introduction")
+    for index, section in enumerate(expose.sections):
+        if not section.notes:
+            missing.append(f"sections → {index} → notes")
+    if not expose.conclusion_notes:
+        missing.append("notes_conclusion")
+    if not missing:
+        return
+    details = "\n".join(f"- {item}" for item in missing)
+    raise InvalidAIResponseError(
+        "Les notes de l'orateur demandées sont incomplètes. "
+        "Aucun fichier n'a été créé.\n\n"
+        f"{details}\n\n"
+        "Relancez la génération."
+    )
+
+
+def _source_rule(recent_sources: bool) -> str:
+    if recent_sources:
+        return (
+            "Sources : demande prioritaire de sources récentes et fiables. "
+            "Privilégie des références de moins de cinq ans lorsque le sujet le permet : "
+            "institutions publiques, organismes scientifiques, ouvrages de référence, "
+            "publications reconnues. Indique l'année dans le commentaire quand tu la connais. "
+            "Si la date ou l'URL exacte est incertaine, laisse url vide et dis-le dans le commentaire. "
+            "N'invente ni date ni lien."
+        )
+    return (
+        "Sources : propose des sources fiables à vérifier. "
+        "Laisse url vide si le lien exact n'est pas certain."
+    )
+
+
+def _notes_rule(include_speaker_notes: bool) -> str:
+    if include_speaker_notes:
+        return (
+            "Notes de l'orateur : remplis notes_introduction, notes pour chaque section "
+            "et notes_conclusion. Ce sont des phrases courtes à dire à l'oral, adaptées à la durée. "
+            "N'y place aucune citation inventée."
+        )
+    return (
+        "N'ajoute pas les clés notes, notes_introduction ni notes_conclusion."
+    )
+
+
+def _max_tokens(page_count: int, detail_level: str = "Standard", notes: bool = False) -> int:
+    factor = DETAIL_WORD_FACTOR.get(detail_level, 1.0)
+    bonus = 800 if notes else 0
+    return min(12000, int(1500 + page_count * 800 * factor) + bonus)
