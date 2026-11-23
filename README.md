@@ -52,6 +52,8 @@ OPENAI_MODEL=
 
 `OPENAI_MODEL` est facultatif. S’il est vide, l’application utilise `gpt-6.2-sol`.
 
+`HIGHLIGHT_KEYWORDS` est facultatif. Il liste les mots colorés en rouge dans le Word, séparés par des virgules, par exemple `yoga,meditation,respiration`. Sans cette variable, seul `yoga` est coloré. Une valeur vide ne colore aucun mot. Le texte reste identique : seule la couleur change. Relancez l’application après une modification.
+
 ### Obtenir une clé API
 
 1. Créez ou ouvrez un compte sur [platform.openai.com](https://platform.openai.com/).

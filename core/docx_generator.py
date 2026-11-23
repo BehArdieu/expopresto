@@ -12,9 +12,10 @@ from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Cm, Pt, RGBColor
+from docx.text.paragraph import Paragraph
 
 from core.ai import ExportError
-from core.config import PROJECT_ROOT
+from core.config import PROJECT_ROOT, highlight_keywords
 from core.schemas import Expose, Section, Source
 
 FRENCH_MONTHS = (
@@ -35,6 +36,7 @@ FRENCH_MONTHS = (
 
 BRAND_COLOR = RGBColor(0x1F, 0x3A, 0x5F)
 MUTED_COLOR = RGBColor(0x55, 0x55, 0x55)
+RED = RGBColor(0xFF, 0x00, 0x00)
 TEMPLATE_NAME = "modele_expose.docx"
 
 
@@ -134,6 +136,33 @@ def build_download_filename(title: str, extension: str = ".docx") -> str:
 def format_generation_date(moment: datetime) -> str:
     """Formate la date sans dépendre de la locale du système."""
     return f"{moment.day} {FRENCH_MONTHS[moment.month]} {moment.year}"
+
+
+def add_colored_text(paragraph, text, keywords, color):
+    """Ajoute le texte en runs, et colore les mots-clés sans changer les caractères.
+
+    La détection ignore la casse. Les espaces, la ponctuation et la casse d'origine
+    restent dans le paragraphe. Aucune balise n'est écrite.
+    """
+    source = text or ""
+    terms = [keyword.strip() for keyword in keywords if keyword and keyword.strip()]
+    if not source or not terms:
+        if source:
+            paragraph.add_run(source)
+        return paragraph
+
+    pattern = "|".join(re.escape(term) for term in sorted(set(terms), key=len, reverse=True))
+    matcher = re.compile(rf"(?<!\w)(?:{pattern})(?!\w)", flags=re.IGNORECASE)
+    cursor = 0
+    for match in matcher.finditer(source):
+        if match.start() > cursor:
+            paragraph.add_run(source[cursor:match.start()])
+        keyword_run = paragraph.add_run(source[match.start():match.end()])
+        keyword_run.font.color.rgb = color
+        cursor = match.end()
+    if cursor < len(source):
+        paragraph.add_run(source[cursor:])
+    return paragraph
 
 
 def _open_document(template_path: Path | None) -> tuple[DocumentObject, bool]:
@@ -322,7 +351,7 @@ def _add_part(
 ) -> None:
     _heading(document, heading, 1)
     for paragraph in paragraphs:
-        _styled_paragraph(document, paragraph, "Normal")
+        _body_paragraph(document, paragraph, "Normal")
     _add_notes(document, notes, include_speaker_notes, notes_level)
 
 
@@ -333,9 +362,9 @@ def _add_section(
 ) -> None:
     _heading(document, section.title, 2)
     for paragraph in section.paragraphs:
-        _styled_paragraph(document, paragraph, "Normal")
+        _body_paragraph(document, paragraph, "Normal")
     for bullet in section.bullets:
-        _styled_paragraph(document, bullet, "List Bullet")
+        _body_paragraph(document, bullet, "List Bullet")
     _add_notes(document, section.notes, include_speaker_notes, 3)
 
 
@@ -376,11 +405,17 @@ def _heading(document: DocumentObject, text: str, level: int):
         raise ExportError(_missing_style_message(str(exc))) from exc
 
 
-def _styled_paragraph(document: DocumentObject, text: str, style: str):
+def _styled_paragraph(document: DocumentObject, text: str, style: str) -> Paragraph:
     try:
         return document.add_paragraph(text, style=style)
     except KeyError as exc:
         raise ExportError(_missing_style_message(style)) from exc
+
+
+def _body_paragraph(document: DocumentObject, text: str, style: str) -> Paragraph:
+    paragraph = _styled_paragraph(document, "", style)
+    add_colored_text(paragraph, text, list(highlight_keywords()), RED)
+    return paragraph
 
 
 def _missing_style_message(style: str) -> str:

@@ -41,6 +41,7 @@ Règles de fond :
 
 Règles de forme :
 - Réponds UNIQUEMENT avec un objet JSON valide, sans texte avant ou après, sans balise Markdown.
+- N'utilise jamais de HTML, CSS, Markdown ou balises dans le texte des diapositives, paragraphes ou puces. Renvoie uniquement du texte brut.
 - Utilise exactement les clés demandées, en français, même si le corps du texte est dans une autre langue.
 - N'ajoute aucune clé. N'utilise pas null : une URL inconnue est une chaîne vide.
 - Chaque paragraphe et chaque puce sont des chaînes non vides.
