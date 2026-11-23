@@ -13,7 +13,7 @@ from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Cm, Pt, RGBColor
 
-from core.ai import ExportError
+from core.ai import ExportError, estimate_speaking_minutes
 from core.config import PROJECT_ROOT
 from core.schemas import Expose, Section, Source
 
@@ -81,6 +81,8 @@ def generate_docx(
         notes_level=2,
     )
     _add_page_break(document)
+    _add_speaker_guide(document, expose, audience)
+    _add_audience_questions(document, expose)
     _add_sources(document, expose.sources)
     return _save(document)
 
@@ -266,7 +268,9 @@ def _add_cover(
     if audience:
         _centered_meta(document, f"Public : {audience}")
     if duration_minutes:
-        _centered_meta(document, f"Durée : {duration_minutes} minutes")
+        _centered_meta(document, f"Durée demandée : {duration_minutes} minutes")
+    minutes = estimate_speaking_minutes(expose, audience)
+    _centered_meta(document, f"Temps de parole estimé : environ {minutes} minutes")
     _centered_meta(document, f"Date de génération : {format_generation_date(moment)}")
     reminder = _styled_paragraph(
         document,
@@ -305,7 +309,14 @@ def _add_summary(document: DocumentObject, expose: Expose) -> None:
     _heading(document, "Sommaire", 1)
     entries = ["Introduction", "Développement"]
     entries.extend(section.title for section in expose.sections)
-    entries.extend(("Conclusion", "Sources"))
+    entries.extend(
+        (
+            "Conclusion",
+            "Notes pour l'orateur",
+            "Questions possibles du public",
+            "Sources à vérifier",
+        )
+    )
     for index, entry in enumerate(entries, start=1):
         line = _styled_paragraph(document, f"{index}. {entry}", "Normal")
         line.paragraph_format.space_after = Pt(4)
@@ -353,11 +364,47 @@ def _add_notes(
         paragraph.runs[0].italic = True
 
 
-def _add_sources(document: DocumentObject, sources: list[Source]) -> None:
-    _heading(document, "Sources", 1)
+def _add_speaker_guide(document: DocumentObject, expose: Expose, audience: str) -> None:
+    _heading(document, "Notes pour l'orateur", 1)
+    minutes = estimate_speaking_minutes(expose, audience)
     notice = _styled_paragraph(
         document,
-        "Ces sources sont des pistes proposées par l'IA. Vérifiez chaque référence avant de la citer.",
+        f"Temps de parole estimé : environ {minutes} minutes pour le texte rédigé, hors notes. "
+        "Chaque note indique l'idée à développer à l'oral.",
+        "Normal",
+    )
+    notice.runs[0].italic = True
+    _add_note_block(document, "Pour l'introduction", expose.introduction_notes)
+    for section in expose.sections:
+        _add_note_block(document, section.title, section.notes)
+    _add_note_block(document, "Pour la conclusion", expose.conclusion_notes)
+
+
+def _add_note_block(document: DocumentObject, title: str, notes: list[str]) -> None:
+    _heading(document, title, 2)
+    for note in notes:
+        paragraph = _styled_paragraph(document, note, "Normal")
+        paragraph.runs[0].italic = True
+
+
+def _add_audience_questions(document: DocumentObject, expose: Expose) -> None:
+    _heading(document, "Questions possibles du public", 1)
+    notice = _styled_paragraph(
+        document,
+        "Préparez une réponse courte. N'inventez ni chiffre ni citation.",
+        "Normal",
+    )
+    notice.runs[0].italic = True
+    for index, question in enumerate(expose.audience_questions, start=1):
+        _styled_paragraph(document, f"{index}. {question}", "Normal")
+
+
+def _add_sources(document: DocumentObject, sources: list[Source]) -> None:
+    _heading(document, "Sources à vérifier", 1)
+    notice = _styled_paragraph(
+        document,
+        "Les sources doivent être vérifiées avant utilisation. "
+        "Ce sont des pistes proposées par l'IA : elles peuvent être incomplètes ou inexactes.",
         "Normal",
     )
     notice.runs[0].italic = True

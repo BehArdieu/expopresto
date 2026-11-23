@@ -10,11 +10,7 @@ from tests.test_schemas import valid_payload
 
 
 def _expose_with_notes() -> Expose:
-    payload = valid_payload()
-    payload["notes_introduction"] = ["Accrocher l'auditoire."]
-    payload["sections"][0]["notes"] = ["Expliquer le schéma."]
-    payload["notes_conclusion"] = ["Terminer sur une question."]
-    return Expose.model_validate(payload)
+    return Expose.model_validate(valid_payload())
 
 
 def test_slideshow_contains_the_plan_and_the_section() -> None:
@@ -29,8 +25,9 @@ def test_slideshow_contains_the_plan_and_the_section() -> None:
     assert "L'eau dans la ville" in joined
     assert "Introduction" in joined
     assert "D'où vient l'eau" in joined
-    assert "Sources" in joined
-    assert len(presentation.slides) == 6
+    assert "Sources à vérifier" in joined
+    assert "Questions possibles du public" in joined
+    assert len(presentation.slides) == 9
 
 
 def test_speaker_notes_are_added_only_when_requested() -> None:
@@ -44,6 +41,6 @@ def test_speaker_notes_are_added_only_when_requested() -> None:
         for slide in spoken.slides
         if slide.has_notes_slide
     ]
-    assert "Accrocher l'auditoire." in noted
-    assert "Expliquer le schéma." in noted
-    assert "Terminer sur une question." in noted
+    assert "Ouvrir avec une question." in noted
+    assert "Montrer le schéma du réseau." in noted
+    assert "Revenir sur l'idée principale." in noted

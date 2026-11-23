@@ -38,6 +38,14 @@ def test_document_contains_the_expose_structure() -> None:
     assert styles[expose.sections[0].title] == "Heading 2"
     assert styles["Captage"] == "List Bullet"
     assert styles[expose.introduction[0]] == "Normal"
+    assert "Notes pour l'orateur" in texts
+    assert "Questions possibles du public" in texts
+    assert "Sources à vérifier" in texts
+    assert any(
+        "Les sources doivent être vérifiées avant utilisation." in text for text in texts
+    )
+    assert any(text.startswith("Temps de parole estimé") for text in texts)
+    assert "1. D'où vient l'eau de notre ville ?" in texts
     assert "1. Agence de l'eau — https://www.eaufrance.fr" in texts
     assert document.element.xml.count('w:type="page"') >= 3
     assert payload.startswith(b"PK")
@@ -64,28 +72,27 @@ def test_layout_uses_consistent_margins_spacing_and_footer() -> None:
 
 
 def test_speaker_notes_follow_the_hierarchy_only_when_requested() -> None:
-    payload = valid_payload()
-    payload["notes_introduction"] = ["Ouvrir avec une question."]
-    payload["sections"][0]["notes"] = ["Montrer le schéma du réseau."]
-    payload["notes_conclusion"] = ["Revenir sur l'idée principale."]
-    expose = Expose.model_validate(payload)
+    expose = Expose.model_validate(valid_payload())
 
     without_notes = Document(BytesIO(generate_docx(expose, include_speaker_notes=False)))
     without_text = [paragraph.text for paragraph in without_notes.paragraphs]
     assert "Notes de l'orateur" not in without_text
-    assert "Ouvrir avec une question." not in without_text
+    assert "Notes pour l'orateur" in without_text
+    assert "Ouvrir avec une question." in without_text
 
     with_notes = Document(BytesIO(generate_docx(expose, include_speaker_notes=True)))
     styles = {paragraph.text: paragraph.style.name for paragraph in with_notes.paragraphs}
     assert styles["Ouvrir avec une question."] == "Normal"
     assert styles["Montrer le schéma du réseau."] == "Normal"
-    assert "Notes de l'orateur" in styles
+    assert styles["Notes pour l'orateur"] == "Heading 1"
     note_levels = [
         paragraph.style.name
         for paragraph in with_notes.paragraphs
         if paragraph.text == "Notes de l'orateur"
     ]
-    assert note_levels == ["Heading 2", "Heading 3", "Heading 2"]
+    assert note_levels[0] == "Heading 2"
+    assert "Heading 3" in note_levels
+    assert note_levels[-1] == "Heading 2"
 
 
 def test_custom_template_keeps_its_footer_and_drops_old_body(tmp_path) -> None:

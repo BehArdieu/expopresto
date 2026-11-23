@@ -12,11 +12,12 @@ from core.ai import (
     ExposeRequest,
     InvalidAIResponseError,
     MissingAPIKeyError,
+    SYSTEM_PROMPT,
     describe_openai_status,
     build_user_prompt,
+    estimate_speaking_minutes,
     generate_expose,
     parse_expose,
-    require_speaker_notes,
 )
 from core.schemas import Expose
 from core.config import Settings
@@ -34,6 +35,23 @@ def _request() -> ExposeRequest:
     )
 
 
+def test_prompt_requires_a_clear_and_reliable_expose() -> None:
+    prompt = build_user_prompt(_request())
+    assert "entre 3 et 6" in prompt
+    assert "questions_public" in prompt
+    assert "notes_introduction" in prompt
+    assert "vérifiées avant utilisation" in prompt
+    for fragment in (
+        "progression logique",
+        "terme technique",
+        "Pas de remplissage",
+        "faits établis",
+        "statistique",
+        "questions possibles du public",
+    ):
+        assert fragment in SYSTEM_PROMPT
+
+
 def test_prompt_asks_for_the_exact_french_keys() -> None:
     prompt = build_user_prompt(_request())
 
@@ -43,6 +61,10 @@ def test_prompt_asks_for_the_exact_french_keys() -> None:
         "introduction",
         "paragraphes",
         "puces",
+        "notes",
+        "notes_introduction",
+        "notes_conclusion",
+        "questions_public",
         "conclusion",
         "commentaire",
     ):
@@ -70,11 +92,22 @@ def test_prompt_mentions_detail_level_and_recent_sources() -> None:
     assert "moins de cinq ans" in prompt
 
 
-def test_missing_speaker_notes_are_explained() -> None:
-    expose = Expose.model_validate(valid_payload())
-
+def test_missing_speaker_notes_and_questions_are_explained() -> None:
+    missing_notes = valid_payload()
+    del missing_notes["notes_introduction"]
     with pytest.raises(InvalidAIResponseError, match="notes_introduction"):
-        require_speaker_notes(expose)
+        parse_expose(json.dumps(missing_notes))
+
+    two_questions = valid_payload()
+    two_questions["questions_public"] = two_questions["questions_public"][:2]
+    with pytest.raises(InvalidAIResponseError, match="questions_public"):
+        parse_expose(json.dumps(two_questions))
+
+
+def test_speaking_time_is_estimated_from_the_written_text() -> None:
+    expose = Expose.model_validate(valid_payload())
+    minutes = estimate_speaking_minutes(expose, "Collège")
+    assert minutes >= 1
 
 
 def test_parse_expose_accepts_raw_json() -> None:
