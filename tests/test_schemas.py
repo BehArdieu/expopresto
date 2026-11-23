@@ -11,14 +11,34 @@ def valid_payload() -> dict:
         "titre": "L'eau dans la ville",
         "sous_titre": "Comprendre un bien commun",
         "introduction": ["L'eau potable structure la vie urbaine."],
+        "notes_introduction": ["Ouvrir avec une question."],
         "sections": [
             {
                 "titre": "D'où vient l'eau",
                 "paragraphes": ["Les réseaux captent, traitent puis distribuent l'eau."],
                 "puces": ["Captage", "Traitement"],
-            }
+                "notes": ["Montrer le schéma du réseau."],
+            },
+            {
+                "titre": "À quoi sert-elle",
+                "paragraphes": ["Elle sert à boire, à se laver et à produire."],
+                "puces": ["Usage domestique"],
+                "notes": ["Donner un exemple du quotidien."],
+            },
+            {
+                "titre": "Comment la préserver",
+                "paragraphes": ["Réduire les fuites change déjà le bilan."],
+                "puces": ["Réparer"],
+                "notes": ["Terminer sur un geste concret."],
+            },
         ],
         "conclusion": ["La gestion de l'eau demande des choix collectifs."],
+        "notes_conclusion": ["Revenir sur l'idée principale."],
+        "questions_public": [
+            "D'où vient l'eau de notre ville ?",
+            "Que faire en cas de sécheresse ?",
+            "Qui décide des investissements ?",
+        ],
         "sources": [
             {
                 "titre": "Agence de l'eau",
@@ -37,6 +57,8 @@ def test_valid_payload_is_accepted() -> None:
     assert expose.sections[0].title == "D'où vient l'eau"
     assert expose.sections[0].bullets == ["Captage", "Traitement"]
     assert expose.sources[0].url == "https://www.eaufrance.fr"
+    assert len(expose.sections) == 3
+    assert len(expose.audience_questions) == 3
 
 
 def test_missing_required_field_is_rejected() -> None:
@@ -84,6 +106,23 @@ def test_control_characters_are_removed() -> None:
 
     assert expose.title == "Eau vive"
     assert expose.sections[0].bullets == ["Captage"]
+
+
+def test_structure_bounds_are_enforced() -> None:
+    too_few_sections = valid_payload()
+    too_few_sections["sections"] = too_few_sections["sections"][:2]
+    with pytest.raises(ValidationError):
+        Expose.model_validate(too_few_sections)
+
+    too_many_bullets = valid_payload()
+    too_many_bullets["sections"][0]["puces"] = ["Un", "Deux", "Trois", "Quatre", "Cinq"]
+    with pytest.raises(ValidationError):
+        Expose.model_validate(too_many_bullets)
+
+    two_questions = valid_payload()
+    two_questions["questions_public"] = two_questions["questions_public"][:2]
+    with pytest.raises(ValidationError):
+        Expose.model_validate(two_questions)
 
 
 def test_empty_url_is_accepted_and_whitespace_is_stripped() -> None:
