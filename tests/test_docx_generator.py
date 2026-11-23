@@ -9,6 +9,8 @@ from docx.shared import Cm
 
 from core.ai import ExportError
 from core.docx_generator import (
+    RED,
+    add_colored_text,
     build_download_filename,
     find_word_template,
     generate_docx,
@@ -149,3 +151,95 @@ def test_control_characters_still_produce_a_valid_document() -> None:
 def test_download_filename_is_ascii_and_safe() -> None:
     assert build_download_filename("L'eau, un bien commun !") == "l-eau-un-bien-commun.docx"
     assert build_download_filename("***") == "expose.docx"
+
+
+def _colored_runs(text: str, keywords: list[str]) -> list[tuple[str, object]]:
+    paragraph = Document().add_paragraph()
+    add_colored_text(paragraph, text, keywords, RED)
+    return [(run.text, run.font.color.rgb) for run in paragraph.runs]
+
+
+def test_yoga_is_colored_once_without_changing_the_sentence() -> None:
+    sentence = "La pratique du yoga apaise."
+    runs = _colored_runs(sentence, ["yoga"])
+
+    assert "".join(text for text, _color in runs) == sentence
+    assert runs == [
+        ("La pratique du ", None),
+        ("yoga", RED),
+        (" apaise.", None),
+    ]
+    assert all("<" not in text for text, _color in runs)
+
+
+def test_yoga_is_colored_each_time_it_appears() -> None:
+    sentence = "Le yoga prépare au yoga du soir."
+    runs = _colored_runs(sentence, ["yoga"])
+
+    assert "".join(text for text, _color in runs) == sentence
+    assert [text for text, color in runs if color == RED] == ["yoga", "yoga"]
+    assert runs == [
+        ("Le ", None),
+        ("yoga", RED),
+        (" prépare au ", None),
+        ("yoga", RED),
+        (" du soir.", None),
+    ]
+
+
+def test_yoga_detection_ignores_case_but_keeps_it() -> None:
+    sentence = "Yoga le matin, puis YOGA le soir."
+    runs = _colored_runs(sentence, ["yoga"])
+
+    assert "".join(text for text, _color in runs) == sentence
+    assert runs == [
+        ("Yoga", RED),
+        (" le matin, puis ", None),
+        ("YOGA", RED),
+        (" le soir.", None),
+    ]
+
+
+def test_text_without_keyword_stays_a_single_plain_run() -> None:
+    sentence = "Le yogalates reste entier."
+    runs = _colored_runs(sentence, ["yoga"])
+
+    assert runs == [(sentence, None)]
+
+
+def test_punctuation_around_the_keyword_is_preserved() -> None:
+    sentence = "Avant (yoga), après."
+    runs = _colored_runs(sentence, ["yoga"])
+
+    assert "".join(text for text, _color in runs) == sentence
+    assert runs == [
+        ("Avant (", None),
+        ("yoga", RED),
+        ("), après.", None),
+    ]
+
+
+def test_generated_document_colors_body_text_only(monkeypatch) -> None:
+    monkeypatch.setattr("core.docx_generator.highlight_keywords", lambda: ("yoga",))
+    payload = valid_payload()
+    payload["titre"] = "Le yoga au quotidien"
+    payload["introduction"] = ["La pratique du yoga apaise."]
+    payload["sections"][0]["paragraphes"] = ["Le yoga prépare au yoga du soir."]
+    payload["sections"][0]["puces"] = ["Yoga doux"]
+    payload["conclusion"] = ["Avant (yoga), après."]
+    expose = Expose.model_validate(payload)
+
+    document = Document(BytesIO(generate_docx(expose)))
+    by_text = {paragraph.text: paragraph for paragraph in document.paragraphs}
+
+    assert _red_parts(by_text["La pratique du yoga apaise."]) == ["yoga"]
+    assert _red_parts(by_text["Le yoga prépare au yoga du soir."]) == ["yoga", "yoga"]
+    assert _red_parts(by_text["Yoga doux"]) == ["Yoga"]
+    assert _red_parts(by_text["Avant (yoga), après."]) == ["yoga"]
+    assert by_text["Yoga doux"].style.name == "List Bullet"
+    title = by_text["Le yoga au quotidien"]
+    assert all(run.font.color.rgb != RED for run in title.runs)
+
+
+def _red_parts(paragraph) -> list[str]:
+    return [run.text for run in paragraph.runs if run.font.color.rgb == RED]

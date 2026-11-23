@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from core.config import env_file, load_settings
+from core.config import env_file, highlight_keywords, load_settings
 
 
 def test_env_file_sits_next_to_the_app() -> None:
@@ -46,3 +46,30 @@ def test_existing_environment_variable_wins_over_the_file(monkeypatch, tmp_path)
     settings = load_settings()
 
     assert settings.openai_api_key == "cle-du-terminal"
+
+
+def test_highlight_keywords_default_to_yoga(monkeypatch, tmp_path) -> None:
+    env_path = tmp_path / ".env"
+    env_path.write_text("OPENAI_API_KEY=test-key\n", encoding="utf-8")
+    monkeypatch.setattr("core.config.env_file", lambda: env_path)
+    monkeypatch.delenv("HIGHLIGHT_KEYWORDS", raising=False)
+
+    assert highlight_keywords() == ("yoga",)
+
+
+def test_highlight_keywords_accept_a_comma_separated_list(monkeypatch, tmp_path) -> None:
+    env_path = tmp_path / ".env"
+    env_path.write_text("", encoding="utf-8")
+    monkeypatch.setattr("core.config.env_file", lambda: env_path)
+    monkeypatch.setenv("HIGHLIGHT_KEYWORDS", "yoga, meditation, respiration")
+
+    assert highlight_keywords() == ("yoga", "meditation", "respiration")
+
+
+def test_empty_highlight_keywords_color_nothing(monkeypatch, tmp_path) -> None:
+    env_path = tmp_path / ".env"
+    env_path.write_text("HIGHLIGHT_KEYWORDS=\n", encoding="utf-8")
+    monkeypatch.setattr("core.config.env_file", lambda: env_path)
+    monkeypatch.delenv("HIGHLIGHT_KEYWORDS", raising=False)
+
+    assert highlight_keywords() == ()

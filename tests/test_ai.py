@@ -12,6 +12,7 @@ from core.ai import (
     ExposeRequest,
     InvalidAIResponseError,
     MissingAPIKeyError,
+    SYSTEM_PROMPT,
     describe_openai_status,
     build_user_prompt,
     generate_expose,
@@ -31,6 +32,14 @@ def _request() -> ExposeRequest:
         page_count=4,
         language="Français",
         extra_instructions="",
+    )
+
+
+def test_system_prompt_asks_for_plain_text() -> None:
+    assert (
+        "N'utilise jamais de HTML, CSS, Markdown ou balises dans le texte des "
+        "diapositives, paragraphes ou puces. Renvoie uniquement du texte brut."
+        in SYSTEM_PROMPT
     )
 
 
