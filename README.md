@@ -94,7 +94,7 @@ Streamlit affiche une adresse locale, en général `http://localhost:8501`.
 8. Relisez le titre, le sous-titre et le plan, puis téléchargez le ou les fichiers.
 9. **Réinitialiser** efface le formulaire et le dernier document généré.
 
-Le document Word contient une page de garde avec le temps de parole estimé, un sommaire, l’introduction, le développement, la conclusion, les notes pour l’orateur, trois questions possibles du public et les sources à vérifier. Le pied de page reprend le titre de l’exposé. Le nombre de pages demandé vise le corps du texte. Les titres fixes de la mise en page restent en français ; le texte rédigé suit la langue choisie.
+Le document Word suit un devoir scolaire. La page de garde reprend l’en-tête du collège, la matière, le thème, les membres du groupe, la direction et l’année académique. Le corps commence par un plan, puis l’introduction, trois parties (clarification conceptuelle, problématisation, arguments), la conclusion et la bibliographie. Les notes pour l’orateur et les questions du public viennent ensuite. L’en-tête des pages de texte reprend le thème.
 
 Les notes de l’orateur figurent toujours dans le Word. Si vous cochez l’option, elles sont aussi placées à côté du texte et dans le volet de notes de PowerPoint. Les sources restent des pistes à vérifier avant utilisation : l’application ne garantit ni la date ni le lien.
 
@@ -102,7 +102,7 @@ Les notes de l’orateur figurent toujours dans le Word. Si vous cochez l’opti
 
 Si un fichier `modele_expose.docx` est placé à côté de `app.py`, il sert de base au `.docx` : styles, marges et pied de page déjà présents sont conservés, puis le contenu de l’exposé est ajouté. Le titre de l’exposé est ajouté au pied de page s’il n’y figure pas.
 
-Sans ce fichier, Expo Presto utilise sa mise en page : marges de 2,5 cm, interligne 1,15, titres hiérarchisés et pied de page avec le titre.
+Sans ce fichier, Expo Presto utilise la page de garde et le plan du devoir : Times New Roman, marges de 2,5 cm pour le corps, interligne 1,15. L’établissement par défaut est le collège de Pahou. Les variables `SCHOOL_COUNTRY`, `SCHOOL_MINISTRY`, `SCHOOL_NAME`, `SCHOOL_PLACE` et `SCHOOL_SUBJECT` permettent de le changer.
 
 Le modèle doit être un vrai document Word, de préférence avec les styles standard (Titre, Titre 1, Titre 2, Titre 3, Normal, Liste à puces). S’il est illisible, l’interface le dit et le document Word n’est pas produit.
 

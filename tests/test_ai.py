@@ -37,12 +37,14 @@ def _request() -> ExposeRequest:
 
 def test_prompt_requires_a_clear_and_reliable_expose() -> None:
     prompt = build_user_prompt(_request())
-    assert "entre 3 et 6" in prompt
+    assert "Clarification conceptuelle" in prompt
+    assert "Problématisation" in prompt
+    assert "Arguments" in prompt
     assert "questions_public" in prompt
     assert "notes_introduction" in prompt
     assert "vérifiées avant utilisation" in prompt
     for fragment in (
-        "progression logique",
+            "Progression logique",
         "terme technique",
         "Pas de remplissage",
         "faits établis",
