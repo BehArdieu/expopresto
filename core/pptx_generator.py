@@ -11,6 +11,7 @@ from pptx.util import Emu, Inches, Pt
 
 from core.ai import ExportError
 from core.docx_generator import format_generation_date
+from core.images import Illustration, illustration_parts
 from core.numbering import DEFAULT_PART_NUMBERING, join_marker
 from core.schemas import Expose
 
@@ -27,7 +28,7 @@ def generate_pptx(
     audience: str = "",
     duration_minutes: int | None = None,
     part_numbering: str = DEFAULT_PART_NUMBERING,
-    illustrations: list[bytes | None] | None = None,
+    illustrations: list[Illustration | bytes | None] | None = None,
 ) -> bytes:
     """Construit le fichier .pptx en mémoire."""
     moment = generated_at or datetime.now()
@@ -174,7 +175,7 @@ def _add_content_slide(
     title: str,
     bullets: list[str],
     notes: list[str],
-    image: bytes | None = None,
+    image: Illustration | bytes | None = None,
 ) -> None:
     slide = presentation.slides.add_slide(layout)
     _add_accent(slide, presentation.slide_width)
@@ -193,7 +194,21 @@ def _add_content_slide(
     text_width = Inches(7.2) if image else Inches(11.6)
     body = slide.shapes.add_textbox(Inches(0.8), Inches(1.6), text_width, Inches(5.2))
     if image:
-        slide.shapes.add_picture(BytesIO(image), Inches(8.3), Inches(1.8), Inches(4.4), Inches(4.4))
+        content, credit = illustration_parts(image)
+        slide.shapes.add_picture(BytesIO(content), Inches(8.3), Inches(1.6), Inches(4.4), Inches(4.2))
+        if credit:
+            _add_text(
+                slide,
+                credit,
+                Inches(8.3),
+                Inches(5.9),
+                Inches(4.4),
+                Inches(1.2),
+                size=10,
+                bold=False,
+                color=MUTED,
+                align=PP_ALIGN.LEFT,
+            )
     frame = body.text_frame
     frame.word_wrap = True
     for index, bullet in enumerate(bullets):

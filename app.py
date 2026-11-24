@@ -12,7 +12,7 @@ from core.ai import (
     generate_expose,
 )
 from core.config import load_settings
-from core.images import generate_illustrations
+from core.images import Illustration, fetch_illustrations
 from core.docx_generator import (
     build_download_filename,
     find_word_template,
@@ -204,8 +204,8 @@ def _render_form() -> bool:
             "Inclure des illustrations",
             key="include_illustrations",
             help=(
-                "Ajoute une image par partie, quatre au maximum. "
-                "Cela consomme des crédits image en plus du texte."
+                "Ajoute jusqu'à quatre images libres trouvées sur Wikimedia Commons, "
+                "une par partie. La source et la licence sont indiquées sous l'image."
             ),
         )
         st.checkbox(
@@ -271,17 +271,10 @@ def _read_request() -> ExposeRequest | None:
 def _generate(request: ExposeRequest) -> None:
     output_format = str(st.session_state.output_format)
     try:
-        spinner = (
-            "Génération de votre exposé et des illustrations…"
-            if request.include_illustrations
-            else "Génération de votre exposé…"
-        )
-        with st.spinner(spinner):
+        with st.spinner("Génération de votre exposé…"):
             expose = generate_expose(request)
-            illustrations, illustration_error = _load_illustrations(request, expose)
-            documents = _build_documents(request, expose, output_format, illustrations)
-            if illustration_error:
-                documents["warnings"].append(illustration_error)
+        illustrations, illustration_warnings = _load_illustrations(request, expose)
+        documents = _build_documents(request, expose, output_format, illustrations)
     except ExpoPrestoError as exc:
         st.error(str(exc))
         return
@@ -300,6 +293,8 @@ def _generate(request: ExposeRequest) -> None:
     st.session_state[RESULT_PPTX] = documents["pptx"]
     st.session_state[RESULT_PPTX_NAME] = documents["pptx_name"]
     st.session_state[RESULT_SAVED] = documents["saved"]
+    for message in illustration_warnings:
+        st.warning(message)
     for message in documents["warnings"]:
         st.error(message)
 
@@ -307,20 +302,18 @@ def _generate(request: ExposeRequest) -> None:
 def _load_illustrations(
     request: ExposeRequest,
     expose: Expose,
-) -> tuple[list[bytes | None] | None, str | None]:
+) -> tuple[list[Illustration | None] | None, list[str]]:
     if not request.include_illustrations:
-        return None, None
-    try:
-        return generate_illustrations(expose), None
-    except ExpoPrestoError as exc:
-        return None, str(exc)
+        return None, []
+    with st.spinner("Recherche d'images libres…"):
+        return fetch_illustrations(expose)
 
 
 def _build_documents(
     request: ExposeRequest,
     expose: Expose,
     output_format: str,
-    illustrations: list[bytes | None] | None = None,
+    illustrations: list[Illustration | None] | None = None,
 ) -> dict:
     want_word = output_format != POWERPOINT_FORMAT
     want_pptx = output_format != WORD_FORMAT

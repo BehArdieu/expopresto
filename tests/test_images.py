@@ -1,13 +1,11 @@
 """Tests des illustrations, sans appel réseau."""
 
 import base64
-from types import SimpleNamespace
+import json
 
 import pytest
 
-from core.ai import MissingAPIKeyError
-from core.config import Settings
-from core.images import generate_illustrations
+from core.images import _http_get, fetch_illustrations
 from core.schemas import Expose
 from tests.test_schemas import valid_payload
 
@@ -16,57 +14,113 @@ PNG = base64.b64decode(
 )
 
 
-class Images:
-    def __init__(self) -> None:
-        self.calls = 0
-        self.kwargs: dict[str, object] = {}
-
-    def generate(self, **kwargs: object) -> SimpleNamespace:
-        self.calls += 1
-        self.kwargs = kwargs
-        assert kwargs["model"] == "gpt-image-2.5-sunburst"
-        assert kwargs["output_format"] == "png"
-        assert kwargs["quality"] == "low"
-        assert "response_format" not in kwargs
-        assert kwargs["n"] == 1
-        return SimpleNamespace(data=[SimpleNamespace(b64_json=base64.b64encode(PNG).decode())])
-
-
 def _expose(count: int) -> Expose:
     payload = valid_payload()
     section = payload["sections"][0]
     payload["sections"] = [
-        {**section, "titre": f"Partie {index}", "illustration": f"Une fontaine {index}"}
+        {**section, "titre": f"Partie {index}"}
         for index in range(count)
     ]
     return Expose.model_validate(payload)
 
 
-def test_retired_image_model_is_replaced(monkeypatch) -> None:
-    monkeypatch.setenv("OPENAI_IMAGE_MODEL", "dall-e-3")
-    images = Images()
-
-    generate_illustrations(_expose(1), client=SimpleNamespace(images=images))
-
-    assert images.kwargs["model"] == "gpt-image-2.5-sunburst"
-
-
-def test_illustrations_stop_at_four_images(monkeypatch) -> None:
-    monkeypatch.delenv("OPENAI_IMAGE_MODEL", raising=False)
-    images = Images()
-    client = SimpleNamespace(images=images)
-
-    result = generate_illustrations(_expose(6), client=client)
-
-    assert images.calls == 4
-    assert result == [PNG, PNG, PNG, PNG]
+def _page(index: int, license_name: str, address: str, mime: str = "image/png") -> dict:
+    return {
+        "index": index,
+        "title": f"File:Photo_{index}.png",
+        "imageinfo": [
+            {
+                "mime": mime,
+                "thumburl": address,
+                "extmetadata": {
+                    "LicenseShortName": {"value": license_name},
+                    "Artist": {"value": "<a href='https://example.com'>Auteur</a>"},
+                },
+            }
+        ],
+    }
 
 
-def test_missing_image_key_is_explained(monkeypatch) -> None:
+def test_fetch_keeps_a_free_image_and_skips_a_restricted_one(monkeypatch) -> None:
+    commons = "https://upload.wikimedia.org/wikipedia/commons/thumb/photo.png"
+    payload = {
+        "query": {
+            "pages": {
+                "1": _page(1, "CC BY-NC 4.0", "https://upload.wikimedia.org/wikipedia/commons/restricted.png"),
+                "2": _page(2, "CC BY-SA 4.0", commons),
+            }
+        }
+    }
+    calls: list[str] = []
+
+    def fake_get(url: str) -> bytes:
+        calls.append(url)
+        if url.startswith("https://commons.wikimedia.org/"):
+            return json.dumps(payload).encode()
+        assert url == commons
+        return PNG
+
+    monkeypatch.setattr("core.images._http_get", fake_get)
+    images, warnings = fetch_illustrations(_expose(1))
+
+    assert warnings == []
+    assert images[0] is not None
+    assert images[0].content == PNG
+    assert "CC BY-SA 4.0" in images[0].credit
+    assert "Auteur" in images[0].credit
+    assert "example.com" not in images[0].credit
+    assert len(calls) == 2
+
+
+def test_missing_image_is_reported_without_failing(monkeypatch) -> None:
     monkeypatch.setattr(
-        "core.images.load_settings",
-        lambda: Settings(openai_api_key="", openai_model="gpt-6.2-sol"),
+        "core.images._http_get",
+        lambda url: json.dumps({"query": {}}).encode(),
     )
 
-    with pytest.raises(MissingAPIKeyError, match="clé API OpenAI est absente"):
-        generate_illustrations(_expose(1))
+    images, warnings = fetch_illustrations(_expose(1))
+
+    assert images == [None]
+    assert warnings == ["Aucune image libre trouvée pour « Partie 0 »."]
+
+
+def test_search_stops_after_four_sections(monkeypatch) -> None:
+    calls = 0
+
+    def fake_get(url: str) -> bytes:
+        nonlocal calls
+        calls += 1
+        return json.dumps({"query": {}}).encode()
+
+    monkeypatch.setattr("core.images._http_get", fake_get)
+    images, warnings = fetch_illustrations(_expose(6))
+
+    assert calls == 4
+    assert images == [None, None, None, None]
+    assert len(warnings) == 4
+
+
+def test_address_outside_wikimedia_is_ignored(monkeypatch) -> None:
+    payload = {
+        "query": {
+            "pages": {
+                "1": _page(1, "Public domain", "https://example.com/photo.png"),
+            }
+        }
+    }
+
+    def fake_get(url: str) -> bytes:
+        if "example.com" in url:
+            raise ValueError("adresse refusée")
+        return json.dumps(payload).encode()
+
+    monkeypatch.setattr("core.images._http_get", fake_get)
+    images, warnings = fetch_illustrations(_expose(1))
+
+    assert images == [None]
+    assert warnings[0].startswith("Aucune image libre")
+
+
+def test_http_get_refuses_a_foreign_address() -> None:
+    with pytest.raises(ValueError, match="adresse refusée"):
+        _http_get("https://example.com/photo.png")

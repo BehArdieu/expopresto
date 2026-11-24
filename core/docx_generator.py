@@ -14,6 +14,7 @@ from docx.shared import Cm, Pt, RGBColor
 
 from core.ai import ExportError, estimate_speaking_minutes
 from core.config import PROJECT_ROOT
+from core.images import Illustration, illustration_parts
 from core.numbering import DEFAULT_PART_NUMBERING, DEFAULT_SUB_NUMBERING, join_marker
 from core.schemas import Expose, Section, Source
 
@@ -49,7 +50,7 @@ def generate_docx(
     duration_minutes: int | None = None,
     part_numbering: str = DEFAULT_PART_NUMBERING,
     sub_numbering: str = DEFAULT_SUB_NUMBERING,
-    illustrations: list[bytes | None] | None = None,
+    illustrations: list[Illustration | bytes | None] | None = None,
 ) -> bytes:
     """Construit le fichier .docx en mémoire, à partir du modèle s'il est fourni."""
     del generated_at
@@ -368,12 +369,23 @@ def _write_header(section, title: str) -> None:
     _mark_times(header, 12, bold=False)
 
 
-def _add_illustration(document: DocumentObject, image: bytes) -> None:
+def _add_illustration(document: DocumentObject, image: Illustration | bytes) -> None:
+    content, credit = illustration_parts(image)
     paragraph = document.add_paragraph()
     paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
     paragraph.paragraph_format.space_before = Pt(6)
-    paragraph.paragraph_format.space_after = Pt(10)
-    paragraph.add_run().add_picture(BytesIO(image), width=Cm(12))
+    paragraph.paragraph_format.space_after = Pt(4)
+    paragraph.add_run().add_picture(BytesIO(content), width=Cm(12))
+    if not credit:
+        return
+    caption = document.add_paragraph()
+    caption.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    caption.paragraph_format.space_after = Pt(10)
+    run = caption.add_run(credit)
+    run.italic = True
+    run.font.name = "Times New Roman"
+    run.font.size = Pt(10)
+    run.font.color.rgb = MUTED_COLOR
 
 
 def _add_section(
@@ -383,7 +395,7 @@ def _add_section(
     index: int = 1,
     part_numbering: str = DEFAULT_PART_NUMBERING,
     sub_numbering: str = DEFAULT_SUB_NUMBERING,
-    illustration: bytes | None = None,
+    illustration: Illustration | bytes | None = None,
 ) -> None:
     heading = _heading(
         document,
