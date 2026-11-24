@@ -1,6 +1,7 @@
 """Illustrations générées pour les parties d'un exposé."""
 
 import base64
+import logging
 import os
 
 from openai import APIStatusError, OpenAI, OpenAIError
@@ -9,8 +10,11 @@ from core.ai import AIGenerationError, ExportError, MissingAPIKeyError, describe
 from core.config import load_settings
 from core.schemas import Expose
 
+logger = logging.getLogger(__name__)
+
 MAX_ILLUSTRATIONS = 4
-DEFAULT_IMAGE_MODEL = "dall-e-3"
+DEFAULT_IMAGE_MODEL = "gpt-image-2.5-sunburst"
+RETIRED_IMAGE_MODELS = frozenset({"dall-e-2", "dall-e-3", "gpt-image-1"})
 
 
 def generate_illustrations(
@@ -26,7 +30,7 @@ def generate_illustrations(
         )
     if client is None:
         client = OpenAI(api_key=settings.openai_api_key, timeout=120.0, max_retries=0)
-    model = os.getenv("OPENAI_IMAGE_MODEL", "").strip() or DEFAULT_IMAGE_MODEL
+    model = _image_model()
     images: list[bytes | None] = []
     for section in expose.sections[:MAX_ILLUSTRATIONS]:
         description = section.illustration.strip()
@@ -37,6 +41,19 @@ def generate_illustrations(
     return images
 
 
+def _image_model() -> str:
+    chosen = os.getenv("OPENAI_IMAGE_MODEL", "").strip()
+    if not chosen or chosen in RETIRED_IMAGE_MODELS:
+        if chosen:
+            logger.warning(
+                "Le modèle d'image %s n'est plus accepté. Utilisation de %s.",
+                chosen,
+                DEFAULT_IMAGE_MODEL,
+            )
+        return DEFAULT_IMAGE_MODEL
+    return chosen
+
+
 def _one_image(client: OpenAI, description: str, model: str) -> bytes:
     prompt = (
         "Illustration pédagogique claire, sans texte, sans logo, sans personne réelle. "
@@ -45,15 +62,21 @@ def _one_image(client: OpenAI, description: str, model: str) -> bytes:
     try:
         response = client.images.generate(
             model=model,
-            prompt=prompt[:1000],
+            prompt=prompt[:32000],
             size="1024x1024",
             n=1,
-            response_format="b64_json",
+            quality="low",
+            output_format="png",
         )
     except APIStatusError as exc:
+        logger.warning(
+            "Erreur HTTP OpenAI images %s code=%s",
+            exc.status_code,
+            exc.code,
+        )
         raise AIGenerationError(
             "Une illustration n'a pas pu être créée. "
-            "Le texte de l'exposé reste disponible si vous décochez l'option.\n\n"
+            "Le texte de l'exposé reste disponible.\n\n"
             + describe_openai_status(exc, model)
         ) from exc
     except OpenAIError as exc:
