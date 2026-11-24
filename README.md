@@ -102,7 +102,7 @@ La numérotation des parties et des sous-parties se choisit comme une liste Word
 
 Les notes de l’orateur figurent toujours dans le Word. Si vous cochez l’option, elles sont aussi placées à côté du texte et dans le volet de notes de PowerPoint. Les sources restent des pistes à vérifier avant utilisation : l’application ne garantit ni la date ni le lien.
 
-L’option **Inclure des illustrations** demande une image par partie, quatre au maximum. Elle n’est pas cochée par défaut. Chaque image est un appel supplémentaire à l’API et consomme des crédits. Si une image échoue, le texte reste téléchargeable et l’interface signale l’échec. Le modèle d’image se règle avec `OPENAI_IMAGE_MODEL` ; sinon `dall-e-3` est utilisé. Relisez les images avant de les présenter.
+L’option **Inclure des illustrations** demande une image par partie, quatre au maximum. Elle n’est pas cochée par défaut. Chaque image est un appel supplémentaire à l’API et consomme des crédits. Si une image échoue, le texte reste téléchargeable et l’interface signale l’échec. Le modèle d’image se règle avec `OPENAI_IMAGE_MODEL` ; sinon `gpt-image-2.5-sunburst` est utilisé, en qualité basse. Les anciens modèles `dall-e-3` et `gpt-image-1` ne sont plus acceptés par l’API. Relisez les images avant de les présenter.
 
 ### Modèle Word
 
