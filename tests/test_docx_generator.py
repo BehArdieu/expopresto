@@ -9,6 +9,7 @@ from docx import Document
 from docx.shared import Cm
 
 from core.ai import ExportError
+from core.images import Illustration
 from core.docx_generator import (
     build_download_filename,
     find_word_template,
@@ -86,13 +87,17 @@ def test_numbering_and_illustrations_are_inserted() -> None:
                 expose,
                 part_numbering="A. B. C.",
                 sub_numbering="1.1  1.2  1.3",
-                illustrations=[TINY_PNG, None],
+                illustrations=[
+                    Illustration(TINY_PNG, "Wikimedia Commons — Fontaine — CC BY-SA 4.0"),
+                    None,
+                ],
             )
         )
     )
     texts = [paragraph.text for paragraph in document.paragraphs]
     assert "A. D'où vient l'eau" in texts
     assert "1.1 Captage" in texts
+    assert any("CC BY-SA 4.0" in text for text in texts)
     assert len(document.inline_shapes) == 1
 
 
