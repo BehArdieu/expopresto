@@ -19,10 +19,15 @@ PNG = base64.b64decode(
 class Images:
     def __init__(self) -> None:
         self.calls = 0
+        self.kwargs: dict[str, object] = {}
 
     def generate(self, **kwargs: object) -> SimpleNamespace:
         self.calls += 1
-        assert kwargs["response_format"] == "b64_json"
+        self.kwargs = kwargs
+        assert kwargs["model"] == "gpt-image-2.5-sunburst"
+        assert kwargs["output_format"] == "png"
+        assert kwargs["quality"] == "low"
+        assert "response_format" not in kwargs
         assert kwargs["n"] == 1
         return SimpleNamespace(data=[SimpleNamespace(b64_json=base64.b64encode(PNG).decode())])
 
@@ -37,7 +42,17 @@ def _expose(count: int) -> Expose:
     return Expose.model_validate(payload)
 
 
-def test_illustrations_stop_at_four_images() -> None:
+def test_retired_image_model_is_replaced(monkeypatch) -> None:
+    monkeypatch.setenv("OPENAI_IMAGE_MODEL", "dall-e-3")
+    images = Images()
+
+    generate_illustrations(_expose(1), client=SimpleNamespace(images=images))
+
+    assert images.kwargs["model"] == "gpt-image-2.5-sunburst"
+
+
+def test_illustrations_stop_at_four_images(monkeypatch) -> None:
+    monkeypatch.delenv("OPENAI_IMAGE_MODEL", raising=False)
     images = Images()
     client = SimpleNamespace(images=images)
 
