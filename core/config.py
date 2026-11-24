@@ -9,14 +9,12 @@ from dotenv import load_dotenv
 DEFAULT_MODEL = "gpt-6.2-sol"
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_SCHOOL = {
-    "country": "REPUBLIQUE DU BENIN",
-    "ministry": (
-        "MINISTERE DE L'ENSEIGNEMENT SECONDAIRE, "
-        "TECHNIQUE ET DE LA FORMATION PROFESSIONNELLE"
-    ),
-    "school": "COLLEGE D'ENSEIGNEMENT GENERAL",
-    "place": "DE PAHOU",
-    "subject": "Philosophie",
+    "country": "",
+    "ministry": "",
+    "school": "",
+    "place": "",
+    "subject": "",
+    "year": "",
 }
 
 
@@ -42,6 +40,7 @@ def school_identity() -> dict[str, str]:
         "school": "SCHOOL_NAME",
         "place": "SCHOOL_PLACE",
         "subject": "SCHOOL_SUBJECT",
+        "year": "SCHOOL_YEAR",
     }
     identity = {}
     for key, variable in names.items():

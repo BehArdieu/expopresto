@@ -11,6 +11,7 @@ from pptx.util import Emu, Inches, Pt
 
 from core.ai import ExportError
 from core.docx_generator import format_generation_date
+from core.numbering import DEFAULT_PART_NUMBERING, join_marker
 from core.schemas import Expose
 
 BRAND = RGBColor(0x1F, 0x3A, 0x5F)
@@ -25,6 +26,7 @@ def generate_pptx(
     include_speaker_notes: bool = False,
     audience: str = "",
     duration_minutes: int | None = None,
+    part_numbering: str = DEFAULT_PART_NUMBERING,
 ) -> bytes:
     """Construit le fichier .pptx en mémoire."""
     moment = generated_at or datetime.now()
@@ -48,7 +50,7 @@ def generate_pptx(
         presentation,
         layout,
         "Sommaire",
-        _plan(expose),
+        _plan(expose, part_numbering),
         [],
     )
     _add_content_slide(
@@ -58,11 +60,11 @@ def generate_pptx(
         _points(expose.introduction, []),
         expose.introduction_notes if include_speaker_notes else [],
     )
-    for section in expose.sections:
+    for index, section in enumerate(expose.sections, start=1):
         _add_content_slide(
             presentation,
             layout,
-            section.title,
+            join_marker(index, part_numbering, section.title),
             _points(section.paragraphs, section.bullets),
             section.notes if include_speaker_notes else [],
         )
@@ -229,9 +231,12 @@ def _add_text(
     paragraph.alignment = align
 
 
-def _plan(expose: Expose) -> list[str]:
+def _plan(expose: Expose, part_numbering: str) -> list[str]:
     entries = ["Introduction"]
-    entries.extend(section.title for section in expose.sections)
+    entries.extend(
+        join_marker(index, part_numbering, section.title)
+        for index, section in enumerate(expose.sections, start=1)
+    )
     entries.extend(("Conclusion", "Questions possibles du public", "Sources à vérifier"))
     return [f"{index}. {entry}" for index, entry in enumerate(entries, start=1)]
 

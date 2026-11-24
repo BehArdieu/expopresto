@@ -63,7 +63,7 @@ class Expose(StrictModel):
         min_length=1,
         max_length=3,
     )
-    sections: list[Section] = Field(min_length=3, max_length=3)
+    sections: list[Section] = Field(min_length=1, max_length=8)
     conclusion: list[NonEmptyText] = Field(min_length=1)
     conclusion_notes: list[NonEmptyText] = Field(
         alias="notes_conclusion",
