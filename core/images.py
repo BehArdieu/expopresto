@@ -1,99 +1,160 @@
-"""Illustrations générées pour les parties d'un exposé."""
+"""Illustrations libres récupérées sur Wikimedia Commons."""
 
-import base64
+import html
+import json
 import logging
-import os
+import re
+from dataclasses import dataclass
+from urllib.error import HTTPError, URLError
+from urllib.parse import urlencode, urlparse
+from urllib.request import Request, urlopen
 
-from openai import APIStatusError, OpenAI, OpenAIError
-
-from core.ai import AIGenerationError, ExportError, MissingAPIKeyError, describe_openai_status
-from core.config import load_settings
 from core.schemas import Expose
 
 logger = logging.getLogger(__name__)
 
 MAX_ILLUSTRATIONS = 4
-DEFAULT_IMAGE_MODEL = "gpt-image-2.5-sunburst"
-RETIRED_IMAGE_MODELS = frozenset({"dall-e-2", "dall-e-3", "gpt-image-1"})
+MAX_IMAGE_BYTES = 8_000_000
+COMMONS_API = "https://commons.wikimedia.org/w/api.php"
+ALLOWED_HOSTS = frozenset({"commons.wikimedia.org", "upload.wikimedia.org"})
+USER_AGENT = "ExpoPresto/1.0 (générateur d'exposés scolaires; local)"
+ALLOWED_MIME = frozenset({"image/jpeg", "image/png"})
 
 
-def generate_illustrations(
-    expose: Expose,
-    client: OpenAI | None = None,
-) -> list[bytes | None]:
-    """Crée au plus quatre images, dans l'ordre des parties."""
-    settings = load_settings()
-    if client is None and not settings.openai_api_key:
-        raise MissingAPIKeyError(
-            "Les illustrations n'ont pas été créées : la clé API OpenAI est absente. "
-            "Le texte de l'exposé reste disponible."
-        )
-    if client is None:
-        client = OpenAI(api_key=settings.openai_api_key, timeout=120.0, max_retries=0)
-    model = _image_model()
-    images: list[bytes | None] = []
+@dataclass(frozen=True)
+class Illustration:
+    """Image et mention de source à imprimer à côté."""
+
+    content: bytes
+    credit: str
+
+
+def illustration_parts(image: Illustration | bytes) -> tuple[bytes, str]:
+    """Sépare le fichier et la mention, y compris pour une image déjà en octets."""
+    if isinstance(image, Illustration):
+        return image.content, image.credit
+    return image, ""
+
+
+def fetch_illustrations(expose: Expose) -> tuple[list[Illustration | None], list[str]]:
+    """Cherche au plus quatre images libres, une par partie."""
+    images: list[Illustration | None] = []
+    warnings: list[str] = []
     for section in expose.sections[:MAX_ILLUSTRATIONS]:
-        description = section.illustration.strip()
-        if not description:
+        title = section.title.strip() or expose.title
+        try:
+            found = _search_one(title)
+        except (HTTPError, URLError, TimeoutError, OSError, ValueError):
+            logger.warning("Illustration indisponible pour une partie.")
             images.append(None)
-            continue
-        images.append(_one_image(client, description, model))
-    return images
-
-
-def _image_model() -> str:
-    chosen = os.getenv("OPENAI_IMAGE_MODEL", "").strip()
-    if not chosen or chosen in RETIRED_IMAGE_MODELS:
-        if chosen:
-            logger.warning(
-                "Le modèle d'image %s n'est plus accepté. Utilisation de %s.",
-                chosen,
-                DEFAULT_IMAGE_MODEL,
+            warnings.append(
+                f"L'image de « {title} » n'a pas pu être récupérée. Le texte est conservé."
             )
-        return DEFAULT_IMAGE_MODEL
-    return chosen
+            continue
+        if found is None:
+            images.append(None)
+            warnings.append(f"Aucune image libre trouvée pour « {title} ».")
+            continue
+        images.append(found)
+    return images, warnings
 
 
-def _one_image(client: OpenAI, description: str, model: str) -> bytes:
-    prompt = (
-        "Illustration pédagogique claire, sans texte, sans logo, sans personne réelle. "
-        f"{description}"
+def _search_one(query: str) -> Illustration | None:
+    payload = json.loads(_http_get(_search_url(query)).decode("utf-8"))
+    pages = payload.get("query", {}).get("pages", {})
+    if not isinstance(pages, dict):
+        return None
+    ordered = sorted(pages.values(), key=lambda page: page.get("index", 10_000))
+    for page in ordered:
+        image = _candidate(page)
+        if image is not None:
+            return image
+    return None
+
+
+def _search_url(query: str) -> str:
+    cleaned = " ".join(re.sub(r"[^\w\s'-]", " ", query, flags=re.UNICODE).split())
+    params = {
+        "action": "query",
+        "format": "json",
+        "generator": "search",
+        "gsrsearch": f"filetype:bitmap {cleaned[:120]}",
+        "gsrnamespace": "6",
+        "gsrlimit": "8",
+        "prop": "imageinfo",
+        "iiprop": "url|mime|extmetadata",
+        "iiurlwidth": "1024",
+        "uselang": "fr",
+    }
+    return f"{COMMONS_API}?{urlencode(params)}"
+
+
+def _candidate(page: object) -> Illustration | None:
+    if not isinstance(page, dict):
+        return None
+    info = page.get("imageinfo")
+    if not isinstance(info, list) or not info or not isinstance(info[0], dict):
+        return None
+    details = info[0]
+    if details.get("mime") not in ALLOWED_MIME:
+        return None
+    metadata = details.get("extmetadata")
+    if not isinstance(metadata, dict):
+        return None
+    license_name = _metadata_value(metadata, "LicenseShortName")
+    if not _license_ok(license_name):
+        return None
+    address = details.get("thumburl") or details.get("url")
+    if not isinstance(address, str):
+        return None
+    try:
+        content = _http_get(address)
+    except (HTTPError, URLError, TimeoutError, OSError, ValueError):
+        return None
+    if not _is_bitmap(content):
+        return None
+    credit = _credit(str(page.get("title", "")), license_name, _metadata_value(metadata, "Artist"))
+    return Illustration(content=content, credit=credit)
+
+
+def _license_ok(name: str) -> bool:
+    lowered = name.lower()
+    if any(marker in lowered for marker in ("nc", "noncommercial", "nd", "noderiv", "copyright", "fair use")):
+        return False
+    return any(
+        marker in lowered
+        for marker in ("public domain", "domaine public", "cc0", "cc by", "cc-by", "gfdl")
     )
-    try:
-        response = client.images.generate(
-            model=model,
-            prompt=prompt[:32000],
-            size="1024x1024",
-            n=1,
-            quality="low",
-            output_format="png",
-        )
-    except APIStatusError as exc:
-        logger.warning(
-            "Erreur HTTP OpenAI images %s code=%s",
-            exc.status_code,
-            exc.code,
-        )
-        raise AIGenerationError(
-            "Une illustration n'a pas pu être créée. "
-            "Le texte de l'exposé reste disponible.\n\n"
-            + describe_openai_status(exc, model)
-        ) from exc
-    except OpenAIError as exc:
-        raise AIGenerationError(
-            "Une illustration n'a pas pu être créée. "
-            "Décochez l'option pour obtenir seulement le texte, ou réessayez."
-        ) from exc
-    data = getattr(response, "data", None) or []
-    if not data:
-        raise ExportError("L'API d'images a renvoyé une réponse vide.")
-    encoded = getattr(data[0], "b64_json", None)
-    if not encoded:
-        raise ExportError(
-            "L'illustration reçue n'est pas exploitable. "
-            "Vérifiez OPENAI_IMAGE_MODEL, ou décochez l'option."
-        )
-    try:
-        return base64.b64decode(encoded)
-    except (ValueError, TypeError) as exc:
-        raise ExportError("L'illustration reçue n'a pas pu être lue.") from exc
+
+
+def _metadata_value(metadata: dict, key: str) -> str:
+    raw = metadata.get(key, {})
+    value = raw.get("value", "") if isinstance(raw, dict) else ""
+    text = re.sub(r"<[^>]+>", " ", html.unescape(str(value)))
+    return " ".join(text.split())
+
+
+def _credit(title: str, license_name: str, author: str) -> str:
+    name = title.removeprefix("File:").removeprefix("Fichier:")
+    name = re.sub(r"\.[A-Za-z0-9]{2,5}$", "", name).replace("_", " ")
+    name = " ".join(name.split())[:80] or "Image"
+    parts = ["Wikimedia Commons", name, license_name]
+    if author:
+        parts.append(author[:80])
+    return " — ".join(parts)[:220]
+
+
+def _is_bitmap(content: bytes) -> bool:
+    return content.startswith(b"\x89PNG\r\n\x1a\n") or content.startswith(b"\xff\xd8\xff")
+
+
+def _http_get(url: str) -> bytes:
+    parsed = urlparse(url)
+    if parsed.scheme != "https" or parsed.hostname not in ALLOWED_HOSTS:
+        raise ValueError("adresse refusée")
+    request = Request(url, headers={"User-Agent": USER_AGENT})
+    with urlopen(request, timeout=20) as response:
+        payload = response.read(MAX_IMAGE_BYTES + 1)
+    if len(payload) > MAX_IMAGE_BYTES:
+        raise ValueError("image trop lourde")
+    return payload

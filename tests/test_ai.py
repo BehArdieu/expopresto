@@ -77,20 +77,19 @@ def test_prompt_keeps_an_imposed_plan() -> None:
     assert "Problématisation" in prompt
 
 
-def test_prompt_asks_for_an_illustration_only_when_requested() -> None:
-    request = _request()
+def test_prompt_does_not_ask_the_model_to_describe_images() -> None:
     request = ExposeRequest(
-        theme=request.theme,
-        audience=request.audience,
-        duration_minutes=request.duration_minutes,
-        page_count=request.page_count,
-        language=request.language,
+        theme="L'eau",
+        audience="Collège",
+        duration_minutes=10,
+        page_count=4,
+        language="Français",
         extra_instructions="",
         include_illustrations=True,
     )
     prompt = build_user_prompt(request)
-    assert '"illustration"' in prompt
-    assert "pas de personne réelle" in prompt
+    assert "N'ajoute pas la clé illustration" in prompt
+    assert '"illustration"' not in prompt
 
 
 def test_prompt_asks_for_the_exact_french_keys() -> None:
@@ -234,48 +233,6 @@ def test_generate_expose_reports_quota_without_calling_the_network(monkeypatch) 
 
     with pytest.raises(AIGenerationError, match="crédit du compte est épuisé"):
         generate_expose(_request())
-
-
-def test_generate_expose_requires_illustration_descriptions(monkeypatch) -> None:
-    class Message:
-        content = json.dumps(valid_payload())
-        refusal = None
-
-    class Choice:
-        message = Message()
-        finish_reason = "stop"
-
-    class Completion:
-        choices = [Choice()]
-
-    class Completions:
-        def create(self, **kwargs: object) -> Completion:
-            return Completion()
-
-    class Chat:
-        completions = Completions()
-
-    class Client:
-        def __init__(self, **kwargs: object) -> None:
-            self.chat = Chat()
-
-    monkeypatch.setattr("core.ai.OpenAI", Client)
-    monkeypatch.setattr(
-        "core.ai.load_settings",
-        lambda: Settings(openai_api_key="sk-test", openai_model="gpt-6.2-sol"),
-    )
-    request = ExposeRequest(
-        theme="L'eau",
-        audience="Collège",
-        duration_minutes=10,
-        page_count=4,
-        language="Français",
-        extra_instructions="",
-        include_illustrations=True,
-    )
-
-    with pytest.raises(InvalidAIResponseError, match="illustration"):
-        generate_expose(request)
 
 
 def test_generate_expose_without_api_key_does_not_call_the_network(monkeypatch) -> None:
