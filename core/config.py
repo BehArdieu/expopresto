@@ -8,14 +8,6 @@ from dotenv import load_dotenv
 
 DEFAULT_MODEL = "gpt-6.2-sol"
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-DEFAULT_SCHOOL = {
-    "country": "",
-    "ministry": "",
-    "school": "",
-    "place": "",
-    "subject": "",
-    "year": "",
-}
 
 
 @dataclass(frozen=True)
@@ -29,24 +21,6 @@ class Settings:
 def env_file() -> Path:
     """Chemin du fichier .env placé à côté de app.py."""
     return PROJECT_ROOT / ".env"
-
-
-def school_identity() -> dict[str, str]:
-    """En-tête de la page de garde. Les variables d'environnement remplacent le modèle."""
-    load_dotenv(env_file())
-    names = {
-        "country": "SCHOOL_COUNTRY",
-        "ministry": "SCHOOL_MINISTRY",
-        "school": "SCHOOL_NAME",
-        "place": "SCHOOL_PLACE",
-        "subject": "SCHOOL_SUBJECT",
-        "year": "SCHOOL_YEAR",
-    }
-    identity = {}
-    for key, variable in names.items():
-        value = os.getenv(variable, "").strip()
-        identity[key] = value or DEFAULT_SCHOOL[key]
-    return identity
 
 
 def load_settings() -> Settings:

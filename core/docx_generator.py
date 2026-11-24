@@ -8,9 +8,7 @@ from pathlib import Path
 
 from docx import Document
 from docx.document import Document as DocumentObject
-from docx.enum.section import WD_SECTION
 from docx.enum.text import WD_ALIGN_PARAGRAPH
-from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Cm, Pt, RGBColor
 
@@ -39,8 +37,6 @@ BRAND_COLOR = RGBColor(0x1F, 0x3A, 0x5F)
 MUTED_COLOR = RGBColor(0x55, 0x55, 0x55)
 INK = RGBColor(0x00, 0x00, 0x00)
 TEMPLATE_NAME = "modele_expose.docx"
-COVER_BORDER = PROJECT_ROOT / "assets" / "page_de_garde_bordure.jpg"
-WP_INLINE = "{http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing}inline"
 
 
 def generate_docx(
@@ -51,39 +47,23 @@ def generate_docx(
     include_speaker_notes: bool = False,
     audience: str = "",
     duration_minutes: int | None = None,
-    subject: str = "",
-    group_members: list[str] | None = None,
-    supervisor: str = "",
-    cover_lines: list[str] | None = None,
-    academic_year_label: str = "",
     part_numbering: str = DEFAULT_PART_NUMBERING,
     sub_numbering: str = DEFAULT_SUB_NUMBERING,
+    illustrations: list[bytes | None] | None = None,
 ) -> bytes:
     """Construit le fichier .docx en mémoire, à partir du modèle s'il est fourni."""
-    moment = generated_at or datetime.now()
+    del generated_at
+    pictures = list(illustrations or [])
     document, from_template = _open_document(template_path)
     _configure_document(document, expose, from_template=from_template)
+    if not from_template:
+        _write_header(document.sections[0], expose.title)
+    _centered_line(document, expose.title, 28, space_after=4)
+    if expose.subtitle:
+        _centered_line(document, expose.subtitle, 16, space_after=12)
     if from_template:
-        _add_cover(
-            document,
-            expose,
-            moment,
-            audience=audience,
-            duration_minutes=duration_minutes,
-        )
-        _add_page_break(document)
         _add_summary(document, expose)
     else:
-        _add_school_cover(
-            document,
-            expose,
-            subject=subject,
-            group_members=group_members or [],
-            supervisor=supervisor,
-            cover_lines=cover_lines or [],
-            academic_year_label=academic_year_label,
-        )
-        _start_body_section(document, expose)
         _add_plan(document, expose, part_numbering, sub_numbering)
     _add_page_break(document)
     _add_part(
@@ -102,6 +82,7 @@ def generate_docx(
             index,
             part_numbering,
             sub_numbering,
+            pictures[index - 1] if index - 1 < len(pictures) else None,
         )
     _add_part(
         document,
@@ -205,12 +186,13 @@ def _configure_document(
 
     if not from_template:
         _tune_styles(document)
-        cover = document.sections[0]
-        cover.top_margin = Cm(1.4)
-        cover.bottom_margin = Cm(1.4)
-        cover.left_margin = Cm(1.6)
-        cover.right_margin = Cm(1.6)
-        cover.different_first_page_header_footer = False
+        section = document.sections[0]
+        section.top_margin = Cm(2.5)
+        section.bottom_margin = Cm(2.5)
+        section.left_margin = Cm(2.5)
+        section.right_margin = Cm(2.5)
+        section.header.is_linked_to_previous = False
+        section.footer.is_linked_to_previous = False
         return
     for section in document.sections:
         _write_footer(section.footer, expose.title, replace=False)
@@ -275,171 +257,6 @@ def _write_footer(footer, title: str, *, replace: bool) -> None:
     brand_run.font.color.rgb = BRAND_COLOR
 
 
-def _add_cover(
-    document: DocumentObject,
-    expose: Expose,
-    moment: datetime,
-    *,
-    audience: str,
-    duration_minutes: int | None,
-) -> None:
-    document.add_paragraph("")
-    brand = _styled_paragraph(document, "Expo Presto", "Normal")
-    brand.alignment = WD_ALIGN_PARAGRAPH.CENTER
-    brand.runs[0].bold = True
-    brand.runs[0].font.size = Pt(14)
-    brand.runs[0].font.color.rgb = BRAND_COLOR
-    _add_horizontal_line(document)
-
-    title = _styled_paragraph(document, expose.title, "Title")
-    title.alignment = WD_ALIGN_PARAGRAPH.CENTER
-
-    subtitle = _styled_paragraph(document, expose.subtitle, "Normal")
-    subtitle.alignment = WD_ALIGN_PARAGRAPH.CENTER
-    subtitle.runs[0].italic = True
-    subtitle.runs[0].font.size = Pt(16)
-
-    document.add_paragraph("")
-    if audience:
-        _centered_meta(document, f"Public : {audience}")
-    if duration_minutes:
-        _centered_meta(document, f"Durée demandée : {duration_minutes} minutes")
-    minutes = estimate_speaking_minutes(expose, audience)
-    _centered_meta(document, f"Temps de parole estimé : environ {minutes} minutes")
-    _centered_meta(document, f"Date de génération : {format_generation_date(moment)}")
-    reminder = _styled_paragraph(
-        document,
-        "Document généré automatiquement. Le texte et les sources sont à relire.",
-        "Normal",
-    )
-    reminder.alignment = WD_ALIGN_PARAGRAPH.CENTER
-    reminder.runs[0].italic = True
-    reminder.runs[0].font.size = Pt(10)
-    reminder.runs[0].font.color.rgb = MUTED_COLOR
-
-
-def _centered_meta(document: DocumentObject, text: str) -> None:
-    paragraph = _styled_paragraph(document, text, "Normal")
-    paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
-    paragraph.paragraph_format.space_after = Pt(2)
-    paragraph.runs[0].font.size = Pt(12)
-
-
-def _add_horizontal_line(document: DocumentObject) -> None:
-    paragraph = document.add_paragraph()
-    paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
-    paragraph.paragraph_format.space_before = Pt(4)
-    paragraph.paragraph_format.space_after = Pt(12)
-    borders = OxmlElement("w:pBdr")
-    bottom = OxmlElement("w:bottom")
-    bottom.set(qn("w:val"), "single")
-    bottom.set(qn("w:sz"), "12")
-    bottom.set(qn("w:space"), "1")
-    bottom.set(qn("w:color"), "1F3A5F")
-    borders.append(bottom)
-    paragraph._p.get_or_add_pPr().append(borders)
-
-
-def _add_school_cover(
-    document: DocumentObject,
-    expose: Expose,
-    *,
-    subject: str,
-    group_members: list[str],
-    supervisor: str,
-    cover_lines: list[str],
-    academic_year_label: str,
-) -> None:
-    _add_cover_border(document)
-    visible_lines = [line.strip() for line in cover_lines if line.strip()]
-    for text in visible_lines:
-        _centered_line(document, text, 16, space_after=6)
-    if subject.strip():
-        _centered_line(document, subject.strip(), 22, space_after=12)
-    _centered_line(document, f"THEME : {expose.title}", 20, space_after=18)
-    if group_members or supervisor.strip():
-        _add_identity_table(document, group_members, supervisor)
-    if academic_year_label.strip():
-        _centered_line(document, "ANNEE ACADEMIQUE", 20, space_after=2)
-        _centered_line(document, academic_year_label.strip(), 20)
-
-
-def _add_cover_border(document: DocumentObject) -> None:
-    if not COVER_BORDER.is_file():
-        return
-    paragraph = document.add_paragraph()
-    paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
-    paragraph.paragraph_format.space_before = Pt(0)
-    paragraph.paragraph_format.space_after = Pt(0)
-    run = paragraph.add_run()
-    section = document.sections[0]
-    picture = run.add_picture(
-        str(COVER_BORDER),
-        width=section.page_width,
-        height=section.page_height,
-    )
-    _send_picture_behind_text(run, int(picture.width), int(picture.height))
-
-
-def _send_picture_behind_text(run, width: int, height: int) -> None:
-    drawing = run._r.find(qn("w:drawing"))
-    if drawing is None or not len(drawing):
-        return
-    inline = drawing[0]
-    if inline.tag != WP_INLINE:
-        return
-    graphic = None
-    for child in list(inline):
-        if child.tag.endswith("graphic"):
-            graphic = child
-            break
-    if graphic is None:
-        return
-    anchor = OxmlElement("wp:anchor")
-    anchor.set("behindDoc", "1")
-    anchor.set("locked", "0")
-    anchor.set("layoutInCell", "1")
-    anchor.set("allowOverlap", "1")
-    anchor.set("relativeHeight", "0")
-    anchor.set("simplePos", "0")
-    anchor.set("distT", "0")
-    anchor.set("distB", "0")
-    anchor.set("distL", "0")
-    anchor.set("distR", "0")
-    simple = OxmlElement("wp:simplePos")
-    simple.set("x", "0")
-    simple.set("y", "0")
-    anchor.append(simple)
-    position_h = OxmlElement("wp:positionH")
-    position_h.set("relativeFrom", "page")
-    offset_h = OxmlElement("wp:posOffset")
-    offset_h.text = "0"
-    position_h.append(offset_h)
-    anchor.append(position_h)
-    position_v = OxmlElement("wp:positionV")
-    position_v.set("relativeFrom", "page")
-    offset_v = OxmlElement("wp:posOffset")
-    offset_v.text = "0"
-    position_v.append(offset_v)
-    anchor.append(position_v)
-    extent = OxmlElement("wp:extent")
-    extent.set("cx", str(width))
-    extent.set("cy", str(height))
-    anchor.append(extent)
-    effect = OxmlElement("wp:effectExtent")
-    for edge in ("l", "t", "r", "b"):
-        effect.set(edge, "0")
-    anchor.append(effect)
-    anchor.append(OxmlElement("wp:wrapNone"))
-    doc_pr = OxmlElement("wp:docPr")
-    doc_pr.set("id", "1")
-    doc_pr.set("name", "Bordure de page de garde")
-    anchor.append(doc_pr)
-    anchor.append(OxmlElement("wp:cNvGraphicFramePr"))
-    anchor.append(graphic)
-    drawing.replace(inline, anchor)
-
-
 def _centered_line(
     document: DocumentObject,
     text: str,
@@ -460,26 +277,6 @@ def _centered_line(
         run.text = ""
 
 
-def _add_identity_table(
-    document: DocumentObject,
-    group_members: list[str],
-    supervisor: str,
-) -> None:
-    table = document.add_table(rows=1, cols=2)
-    _hide_table_borders(table)
-    left, right = table.rows[0].cells
-    _fill_identity_cell(left, "Membres du groupe :", group_members)
-    _fill_identity_cell(right, "Sous la direction de :", [supervisor] if supervisor else [])
-
-
-def _fill_identity_cell(cell, title: str, lines: list[str]) -> None:
-    cell.paragraphs[0].text = title
-    _mark_times(cell.paragraphs[0], 14, bold=True)
-    for line in lines:
-        paragraph = cell.add_paragraph(line.strip())
-        _mark_times(paragraph, 14, bold=True)
-
-
 def _mark_times(paragraph, size: int, *, bold: bool) -> None:
     if not paragraph.runs:
         paragraph.add_run(paragraph.text)
@@ -490,34 +287,6 @@ def _mark_times(paragraph, size: int, *, bold: bool) -> None:
         run.font.name = "Times New Roman"
         run.font.size = Pt(size)
         run.font.color.rgb = INK
-
-
-def _hide_table_borders(table) -> None:
-    borders = OxmlElement("w:tblBorders")
-    for edge in ("top", "left", "bottom", "right", "insideH", "insideV"):
-        element = OxmlElement(f"w:{edge}")
-        element.set(qn("w:val"), "nil")
-        element.set(qn("w:sz"), "0")
-        element.set(qn("w:space"), "0")
-        element.set(qn("w:color"), "auto")
-        borders.append(element)
-    table._tbl.tblPr.append(borders)
-
-
-def _start_body_section(document: DocumentObject, expose: Expose) -> None:
-    section = document.add_section(WD_SECTION.NEW_PAGE)
-    section.top_margin = Cm(2.5)
-    section.bottom_margin = Cm(2.5)
-    section.left_margin = Cm(2.5)
-    section.right_margin = Cm(2.5)
-    section.header.is_linked_to_previous = False
-    section.footer.is_linked_to_previous = False
-    header = section.header.paragraphs[0]
-    header.text = expose.title
-    header.alignment = WD_ALIGN_PARAGRAPH.CENTER
-    _mark_times(header, 12, bold=False)
-    footer = section.footer.paragraphs[0]
-    footer.text = ""
 
 
 def _add_plan(
@@ -592,6 +361,21 @@ def _add_part(
     _add_notes(document, notes, include_speaker_notes, notes_level)
 
 
+def _write_header(section, title: str) -> None:
+    header = section.header.paragraphs[0]
+    header.text = title
+    header.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    _mark_times(header, 12, bold=False)
+
+
+def _add_illustration(document: DocumentObject, image: bytes) -> None:
+    paragraph = document.add_paragraph()
+    paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    paragraph.paragraph_format.space_before = Pt(6)
+    paragraph.paragraph_format.space_after = Pt(10)
+    paragraph.add_run().add_picture(BytesIO(image), width=Cm(12))
+
+
 def _add_section(
     document: DocumentObject,
     section: Section,
@@ -599,6 +383,7 @@ def _add_section(
     index: int = 1,
     part_numbering: str = DEFAULT_PART_NUMBERING,
     sub_numbering: str = DEFAULT_SUB_NUMBERING,
+    illustration: bytes | None = None,
 ) -> None:
     heading = _heading(
         document,
@@ -606,6 +391,8 @@ def _add_section(
         1,
     )
     _mark_times(heading, 22, bold=True)
+    if illustration:
+        _add_illustration(document, illustration)
     for paragraph in section.paragraphs:
         body = _styled_paragraph(document, paragraph, "Normal")
         body.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
