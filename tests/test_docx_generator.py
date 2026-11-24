@@ -20,7 +20,19 @@ from tests.test_schemas import valid_payload
 
 def test_document_contains_the_expose_structure() -> None:
     expose = Expose.model_validate(valid_payload())
-    payload = generate_docx(expose, generated_at=datetime(2026, 11, 22, 9, 0))
+    payload = generate_docx(
+        expose,
+        generated_at=datetime(2026, 11, 22, 9, 0),
+        cover_lines=[
+            "REPUBLIQUE DU BENIN",
+            "COLLEGE D'ENSEIGNEMENT GENERAL",
+            "DE PAHOU",
+        ],
+        subject="Philosophie",
+        academic_year_label="2026-2027",
+        part_numbering="I. II. III.",
+        sub_numbering="Sans numéro",
+    )
     document = Document(BytesIO(payload))
     texts = [paragraph.text for paragraph in document.paragraphs]
     styles = {paragraph.text: paragraph.style.name for paragraph in document.paragraphs}
@@ -28,22 +40,21 @@ def test_document_contains_the_expose_structure() -> None:
     assert "REPUBLIQUE DU BENIN" in texts
     assert "COLLEGE D'ENSEIGNEMENT GENERAL" in texts
     assert "DE PAHOU" in texts
-    assert "PHILOSOPHIE" in texts
+    assert "Philosophie" in texts
     assert f"THEME : {expose.title}" in texts
     assert "ANNEE ACADEMIQUE" in texts
     assert "2026-2027" in texts
     assert "PLAN" in texts
     assert "INTRODUCTION" in texts
-    assert "I- D'OÙ VIENT L'EAU" in texts
+    assert "I. D'où vient l'eau" in texts
     assert "CONCLUSION" in texts
     assert "BIBLIOGRAPHIE" in texts
     assert styles["INTRODUCTION"] == "Heading 1"
-    assert styles["I- D'OÙ VIENT L'EAU"] == "Heading 1"
+    assert styles["I. D'où vient l'eau"] == "Heading 1"
     assert styles["Captage"] == "List Bullet"
     assert styles[expose.introduction[0]] == "Normal"
     assert "Notes pour l'orateur" in texts
     assert "Questions possibles du public" in texts
-    assert "Membres du groupe :" in " ".join(cell.text for table in document.tables for row in table.rows for cell in row.cells)
     assert any(
         "Les sources doivent être vérifiées avant utilisation." in text for text in texts
     )
@@ -84,7 +95,9 @@ def test_cover_prints_the_group_and_the_supervisor() -> None:
                 subject="Histoire",
                 group_members=["Amina K.", "Jean D."],
                 supervisor="M. Agossa",
-                generated_at=datetime(2026, 2, 1),
+                academic_year_label="2025-2026",
+                part_numbering="A. B. C.",
+                sub_numbering="1.1  1.2  1.3",
             )
         )
     )
@@ -92,11 +105,23 @@ def test_cover_prints_the_group_and_the_supervisor() -> None:
     cells = " ".join(
         cell.text for table in document.tables for row in table.rows for cell in row.cells
     )
-    assert "HISTOIRE" in texts
+    assert "Histoire" in texts
     assert "2025-2026" in texts
+    assert "A. D'où vient l'eau" in texts
+    assert "1.1 Captage" in texts
     assert "Amina K." in cells
     assert "Jean D." in cells
     assert "M. Agossa" in cells
+
+
+def test_blank_cover_lines_are_omitted() -> None:
+    expose = Expose.model_validate(valid_payload())
+    document = Document(BytesIO(generate_docx(expose, subject="", academic_year_label="")))
+    texts = [paragraph.text for paragraph in document.paragraphs]
+    assert "REPUBLIQUE DU BENIN" not in texts
+    assert "ANNEE ACADEMIQUE" not in texts
+    assert "1. D'où vient l'eau" in texts
+    assert "a. Captage" in texts
 
 
 def test_speaker_notes_follow_the_hierarchy_only_when_requested() -> None:

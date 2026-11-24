@@ -109,13 +109,17 @@ def test_control_characters_are_removed() -> None:
 
 
 def test_structure_bounds_are_enforced() -> None:
-    too_few_sections = valid_payload()
-    too_few_sections["sections"] = too_few_sections["sections"][:2]
+    one_section = valid_payload()
+    one_section["sections"] = one_section["sections"][:1]
+    assert len(Expose.model_validate(one_section).sections) == 1
+
+    empty_sections = valid_payload()
+    empty_sections["sections"] = []
     with pytest.raises(ValidationError):
-        Expose.model_validate(too_few_sections)
+        Expose.model_validate(empty_sections)
 
     too_many_parts = valid_payload()
-    too_many_parts["sections"].append(too_many_parts["sections"][0])
+    too_many_parts["sections"] = too_many_parts["sections"] * 3
     with pytest.raises(ValidationError):
         Expose.model_validate(too_many_parts)
 
