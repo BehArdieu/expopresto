@@ -15,7 +15,8 @@ from docx.oxml.ns import qn
 from docx.shared import Cm, Pt, RGBColor
 
 from core.ai import ExportError, estimate_speaking_minutes
-from core.config import PROJECT_ROOT, school_identity
+from core.config import PROJECT_ROOT
+from core.numbering import DEFAULT_PART_NUMBERING, DEFAULT_SUB_NUMBERING, join_marker
 from core.schemas import Expose, Section, Source
 
 FRENCH_MONTHS = (
@@ -39,7 +40,6 @@ MUTED_COLOR = RGBColor(0x55, 0x55, 0x55)
 INK = RGBColor(0x00, 0x00, 0x00)
 TEMPLATE_NAME = "modele_expose.docx"
 COVER_BORDER = PROJECT_ROOT / "assets" / "page_de_garde_bordure.jpg"
-ROMAN_NUMERALS = ("I", "II", "III", "IV", "V", "VI")
 WP_INLINE = "{http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing}inline"
 
 
@@ -54,6 +54,10 @@ def generate_docx(
     subject: str = "",
     group_members: list[str] | None = None,
     supervisor: str = "",
+    cover_lines: list[str] | None = None,
+    academic_year_label: str = "",
+    part_numbering: str = DEFAULT_PART_NUMBERING,
+    sub_numbering: str = DEFAULT_SUB_NUMBERING,
 ) -> bytes:
     """Construit le fichier .docx en mémoire, à partir du modèle s'il est fourni."""
     moment = generated_at or datetime.now()
@@ -73,13 +77,14 @@ def generate_docx(
         _add_school_cover(
             document,
             expose,
-            moment,
             subject=subject,
             group_members=group_members or [],
             supervisor=supervisor,
+            cover_lines=cover_lines or [],
+            academic_year_label=academic_year_label,
         )
         _start_body_section(document, expose)
-        _add_plan(document, expose)
+        _add_plan(document, expose, part_numbering, sub_numbering)
     _add_page_break(document)
     _add_part(
         document,
@@ -89,8 +94,15 @@ def generate_docx(
         include_speaker_notes,
         notes_level=2,
     )
-    for index, section in enumerate(expose.sections):
-        _add_section(document, section, include_speaker_notes, index)
+    for index, section in enumerate(expose.sections, start=1):
+        _add_section(
+            document,
+            section,
+            include_speaker_notes,
+            index,
+            part_numbering,
+            sub_numbering,
+        )
     _add_part(
         document,
         "CONCLUSION",
@@ -155,12 +167,6 @@ def build_download_filename(title: str, extension: str = ".docx") -> str:
 def format_generation_date(moment: datetime) -> str:
     """Formate la date sans dépendre de la locale du système."""
     return f"{moment.day} {FRENCH_MONTHS[moment.month]} {moment.year}"
-
-
-def academic_year(moment: datetime) -> str:
-    """Année scolaire : elle commence en septembre."""
-    start = moment.year if moment.month >= 9 else moment.year - 1
-    return f"{start}-{start + 1}"
 
 
 def _open_document(template_path: Path | None) -> tuple[DocumentObject, bool]:
@@ -337,29 +343,25 @@ def _add_horizontal_line(document: DocumentObject) -> None:
 def _add_school_cover(
     document: DocumentObject,
     expose: Expose,
-    moment: datetime,
     *,
     subject: str,
     group_members: list[str],
     supervisor: str,
+    cover_lines: list[str],
+    academic_year_label: str,
 ) -> None:
-    identity = school_identity()
-    chosen_subject = subject.strip() or identity["subject"]
     _add_cover_border(document)
-    for text, size in (
-        (identity["country"], 18),
-        (identity["ministry"], 14),
-        (identity["school"], 18),
-        (identity["place"], 18),
-    ):
-        _centered_line(document, text, size, space_after=6)
-    _centered_line(document, "", 12)
-    _centered_line(document, chosen_subject.upper(), 24, space_after=12)
+    visible_lines = [line.strip() for line in cover_lines if line.strip()]
+    for text in visible_lines:
+        _centered_line(document, text, 16, space_after=6)
+    if subject.strip():
+        _centered_line(document, subject.strip(), 22, space_after=12)
     _centered_line(document, f"THEME : {expose.title}", 20, space_after=18)
-    _add_identity_table(document, group_members, supervisor)
-    _centered_line(document, "", 12)
-    _centered_line(document, "ANNEE ACADEMIQUE", 20, space_after=2)
-    _centered_line(document, academic_year(moment), 20)
+    if group_members or supervisor.strip():
+        _add_identity_table(document, group_members, supervisor)
+    if academic_year_label.strip():
+        _centered_line(document, "ANNEE ACADEMIQUE", 20, space_after=2)
+        _centered_line(document, academic_year_label.strip(), 20)
 
 
 def _add_cover_border(document: DocumentObject) -> None:
@@ -518,16 +520,28 @@ def _start_body_section(document: DocumentObject, expose: Expose) -> None:
     footer.text = ""
 
 
-def _add_plan(document: DocumentObject, expose: Expose) -> None:
+def _add_plan(
+    document: DocumentObject,
+    expose: Expose,
+    part_numbering: str,
+    sub_numbering: str,
+) -> None:
     _centered_line(document, "PLAN", 36, space_after=16)
     _plan_line(document, "INTRODUCTION", bold=True, size=16)
-    for section in expose.sections:
-        _plan_line(document, section.title.upper(), bold=True, size=14)
-        for bullet in section.bullets:
-            _plan_line(document, bullet, bold=False, size=13)
-        if "argument" in section.title.lower():
-            for method in ("Thèses", "Arguments", "Exemples"):
-                _plan_line(document, method, bold=False, size=13)
+    for index, section in enumerate(expose.sections, start=1):
+        _plan_line(
+            document,
+            join_marker(index, part_numbering, section.title),
+            bold=True,
+            size=14,
+        )
+        for sub_index, bullet in enumerate(section.bullets, start=1):
+            _plan_line(
+                document,
+                join_marker(sub_index, sub_numbering, bullet, parent=index),
+                bold=False,
+                size=13,
+            )
     _plan_line(document, "CONCLUSION", bold=True, size=16)
     _plan_line(document, "BIBLIOGRAPHIE", bold=True, size=16)
 
@@ -582,17 +596,29 @@ def _add_section(
     document: DocumentObject,
     section: Section,
     include_speaker_notes: bool,
-    index: int = 0,
+    index: int = 1,
+    part_numbering: str = DEFAULT_PART_NUMBERING,
+    sub_numbering: str = DEFAULT_SUB_NUMBERING,
 ) -> None:
-    numeral = ROMAN_NUMERALS[index] if index < len(ROMAN_NUMERALS) else str(index + 1)
-    heading = _heading(document, f"{numeral}- {section.title.upper()}", 1)
+    heading = _heading(
+        document,
+        join_marker(index, part_numbering, section.title),
+        1,
+    )
     _mark_times(heading, 22, bold=True)
     for paragraph in section.paragraphs:
         body = _styled_paragraph(document, paragraph, "Normal")
         body.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
         _mark_times(body, 14, bold=False)
-    for bullet in section.bullets:
-        item = _styled_paragraph(document, bullet, "List Bullet")
+    for sub_index, bullet in enumerate(section.bullets, start=1):
+        if sub_numbering == "Sans numéro":
+            item = _styled_paragraph(document, bullet, "List Bullet")
+        else:
+            item = _styled_paragraph(
+                document,
+                join_marker(sub_index, sub_numbering, bullet, parent=index),
+                "Normal",
+            )
         _mark_times(item, 14, bold=False)
     _add_notes(document, section.notes, include_speaker_notes, 3)
 

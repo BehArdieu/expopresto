@@ -11,13 +11,20 @@ from core.ai import (
     estimate_speaking_minutes,
     generate_expose,
 )
-from core.config import load_settings
+from core.config import load_settings, school_identity
 from core.docx_generator import (
     build_download_filename,
     find_word_template,
     generate_docx,
     save_local_copy,
 )
+from core.numbering import (
+    DEFAULT_PART_NUMBERING,
+    DEFAULT_SUB_NUMBERING,
+    PART_NUMBERINGS,
+    SUB_NUMBERINGS,
+)
+from core.outline import OutlineError, parse_outline
 from core.pptx_generator import generate_pptx
 from core.schemas import Expose
 
@@ -37,22 +44,33 @@ RESULT_PPTX = "result_pptx"
 RESULT_PPTX_NAME = "result_pptx_name"
 RESULT_SAVED = "result_saved"
 
-FORM_DEFAULTS = {
-    "theme": "",
-    "subject": "Philosophie",
-    "group_members": "",
-    "supervisor": "",
-    "audience": AUDIENCES[0],
-    "duration_minutes": 10,
-    "page_count": 4,
-    "language": LANGUAGES[0],
-    "output_format": WORD_FORMAT,
-    "detail_level": "Standard",
-    "include_speaker_notes": False,
-    "recent_sources": False,
-    "save_locally": False,
-    "extra_instructions": "",
-}
+
+def _form_defaults() -> dict:
+    identity = school_identity()
+    return {
+        "theme": "",
+        "audience": AUDIENCES[0],
+        "duration_minutes": 10,
+        "page_count": 4,
+        "language": LANGUAGES[0],
+        "output_format": WORD_FORMAT,
+        "detail_level": "Standard",
+        "part_numbering": DEFAULT_PART_NUMBERING,
+        "sub_numbering": DEFAULT_SUB_NUMBERING,
+        "imposed_plan": "",
+        "include_speaker_notes": False,
+        "recent_sources": False,
+        "save_locally": False,
+        "country": identity["country"],
+        "ministry": identity["ministry"],
+        "establishment": identity["school"],
+        "place": identity["place"],
+        "subject": identity["subject"],
+        "academic_year": identity["year"],
+        "group_members": "",
+        "supervisor": "",
+        "extra_instructions": "",
+    }
 
 DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 PPTX_MIME = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
@@ -97,7 +115,7 @@ def _configure_page() -> None:
 
 
 def _ensure_form_state() -> None:
-    for key, value in FORM_DEFAULTS.items():
+    for key, value in _form_defaults().items():
         st.session_state.setdefault(key, value)
 
 
@@ -114,7 +132,6 @@ def _render_header() -> None:
 def _render_form() -> bool:
     with st.form("expose_form"):
         st.text_input("Thème de l'exposé", key="theme", max_chars=500)
-        st.text_input("Matière", key="subject", max_chars=80)
         st.selectbox("Public visé", AUDIENCES, key="audience")
         duration_column, pages_column = st.columns(2)
         with duration_column:
@@ -147,6 +164,33 @@ def _render_form() -> bool:
                     "Détaillé développe les exemples et les nuances."
                 ),
             )
+        number_column, sub_column = st.columns(2)
+        with number_column:
+            st.selectbox(
+                "Numérotation des parties",
+                PART_NUMBERINGS,
+                key="part_numbering",
+                help="Le même choix sert au plan, aux titres du devoir et au diaporama.",
+            )
+        with sub_column:
+            st.selectbox(
+                "Numérotation des sous-parties",
+                SUB_NUMBERINGS,
+                key="sub_numbering",
+                help="Comme une liste Word : 1.1, a. b. c., ou sans numéro.",
+            )
+        st.text_area(
+            "Plan imposé",
+            key="imposed_plan",
+            max_chars=2000,
+            height=140,
+            placeholder="Clarification conceptuelle\n- La démocratie\n- La liberté\nProblématisation\nArguments",
+            help=(
+                "Facultatif. Un titre de partie par ligne, sans numéro. "
+                "Une sous-partie commence par un tiret. "
+                "Vide : le plan est choisi selon le thème."
+            ),
+        )
         st.checkbox(
             "Inclure les notes de l'orateur",
             key="include_speaker_notes",
@@ -168,6 +212,27 @@ def _render_form() -> bool:
             key="save_locally",
             help="Écrit aussi le fichier dans le dossier exports/ du projet.",
         )
+        st.caption("Page de garde : laissez vide ce qui ne doit pas apparaître.")
+        country_column, ministry_column = st.columns(2)
+        with country_column:
+            st.text_input("Pays ou institution", key="country", max_chars=120)
+        with ministry_column:
+            st.text_input("Tutelle ou ministère", key="ministry", max_chars=180)
+        school_column, place_column = st.columns(2)
+        with school_column:
+            st.text_input("Établissement", key="establishment", max_chars=160)
+        with place_column:
+            st.text_input("Lieu", key="place", max_chars=80)
+        subject_column, year_column = st.columns(2)
+        with subject_column:
+            st.text_input("Matière", key="subject", max_chars=80)
+        with year_column:
+            st.text_input(
+                "Année",
+                key="academic_year",
+                max_chars=40,
+                placeholder="2026-2027",
+            )
         member_column, teacher_column = st.columns(2)
         with member_column:
             st.text_area(
@@ -175,14 +240,10 @@ def _render_form() -> bool:
                 key="group_members",
                 max_chars=1000,
                 height=120,
-                help="Un nom par ligne. La page de garde reste utilisable si la liste est vide.",
+                help="Un nom par ligne.",
             )
         with teacher_column:
-            st.text_input(
-                "Sous la direction de",
-                key="supervisor",
-                max_chars=120,
-            )
+            st.text_input("Sous la direction de", key="supervisor", max_chars=120)
         st.text_area(
             "Contraintes ou consignes supplémentaires",
             key="extra_instructions",
@@ -197,7 +258,7 @@ def _render_reset() -> None:
 
 
 def _reset() -> None:
-    for key, value in FORM_DEFAULTS.items():
+    for key, value in _form_defaults().items():
         st.session_state[key] = value
     _clear_result()
 
@@ -218,6 +279,11 @@ def _read_request() -> ExposeRequest | None:
     theme = str(st.session_state.theme).strip()
     if not theme:
         return None
+    try:
+        outline = parse_outline(str(st.session_state.imposed_plan))
+    except OutlineError as exc:
+        st.warning(str(exc))
+        return None
     return ExposeRequest(
         theme=theme,
         audience=str(st.session_state.audience),
@@ -228,6 +294,7 @@ def _read_request() -> ExposeRequest | None:
         detail_level=str(st.session_state.detail_level),
         include_speaker_notes=bool(st.session_state.include_speaker_notes),
         recent_sources=bool(st.session_state.recent_sources),
+        outline=outline,
     )
 
 
@@ -274,6 +341,8 @@ def _build_documents(
         "audience": request.audience,
         "duration_minutes": request.duration_minutes,
     }
+    part_numbering = str(st.session_state.part_numbering)
+    sub_numbering = str(st.session_state.sub_numbering)
     if want_word:
         try:
             docx_bytes = generate_docx(
@@ -282,13 +351,26 @@ def _build_documents(
                 subject=str(st.session_state.subject),
                 group_members=_group_members(),
                 supervisor=str(st.session_state.supervisor).strip(),
+                cover_lines=[
+                    str(st.session_state.country),
+                    str(st.session_state.ministry),
+                    str(st.session_state.establishment),
+                    str(st.session_state.place),
+                ],
+                academic_year_label=str(st.session_state.academic_year),
+                part_numbering=part_numbering,
+                sub_numbering=sub_numbering,
                 **common,
             )
         except ExportError as exc:
             warnings.append(str(exc))
     if want_pptx:
         try:
-            pptx_bytes = generate_pptx(expose, **common)
+            pptx_bytes = generate_pptx(
+                expose,
+                part_numbering=part_numbering,
+                **common,
+            )
         except ExportError as exc:
             warnings.append(str(exc))
     if want_word and want_pptx and docx_bytes is None and pptx_bytes is None:
