@@ -25,6 +25,8 @@ def test_form_shows_the_requested_controls() -> None:
     assert "relu" in app.info[0].value
     assert "vérifier" in app.info[0].value
     assert app.text_input[0].label == "Thème de l'exposé"
+    assert app.text_input[1].label == "Matière"
+    assert app.text_input[1].value == "Philosophie"
     assert [box.label for box in app.selectbox] == [
         "Public visé",
         "Langue",
@@ -57,7 +59,11 @@ def test_form_shows_the_requested_controls() -> None:
     ]
     assert app.number_input[0].value == 10
     assert app.number_input[1].value == 4
-    assert app.text_area[0].label == "Contraintes ou consignes supplémentaires"
+    assert [area.label for area in app.text_area] == [
+        "Membres du groupe",
+        "Contraintes ou consignes supplémentaires",
+    ]
+    assert any(field.label == "Sous la direction de" for field in app.text_input)
     assert app.button(key=GENERATE).label == "Générer l'exposé"
     assert app.button(key=GENERATE).proto.type == "primary"
     assert app.button[1].label == "Réinitialiser"
@@ -90,7 +96,8 @@ def test_successful_generation_offers_a_docx_download(monkeypatch) -> None:
     assert app.success[0].value == "Votre exposé est prêt."
     assert app.header[0].value == "L'eau dans la ville"
     assert app.metric[0].label == "Sections générées"
-    assert app.metric[0].value == "1"
+    assert app.metric[0].value == "3"
+    assert any("Temps de parole estimé" in item.value for item in app.caption)
     assert any("D'où vient l'eau" in item.value for item in app.markdown)
     download = app.download_button[0]
     assert download.label == "Télécharger l'exposé (.docx)"

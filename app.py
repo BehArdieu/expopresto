@@ -8,6 +8,7 @@ from core.ai import (
     ExpoPrestoError,
     ExportError,
     ExposeRequest,
+    estimate_speaking_minutes,
     generate_expose,
 )
 from core.config import load_settings
@@ -38,6 +39,9 @@ RESULT_SAVED = "result_saved"
 
 FORM_DEFAULTS = {
     "theme": "",
+    "subject": "Philosophie",
+    "group_members": "",
+    "supervisor": "",
     "audience": AUDIENCES[0],
     "duration_minutes": 10,
     "page_count": 4,
@@ -110,6 +114,7 @@ def _render_header() -> None:
 def _render_form() -> bool:
     with st.form("expose_form"):
         st.text_input("Thème de l'exposé", key="theme", max_chars=500)
+        st.text_input("Matière", key="subject", max_chars=80)
         st.selectbox("Public visé", AUDIENCES, key="audience")
         duration_column, pages_column = st.columns(2)
         with duration_column:
@@ -145,7 +150,10 @@ def _render_form() -> bool:
         st.checkbox(
             "Inclure les notes de l'orateur",
             key="include_speaker_notes",
-            help="Ajoute ce que vous pouvez dire à l'oral, dans le Word et dans PowerPoint.",
+            help=(
+                "Ajoute aussi ces notes à côté du texte et dans le volet PowerPoint. "
+                "Le document Word contient toujours une section Notes pour l'orateur."
+            ),
         )
         st.checkbox(
             "Demander des sources récentes et fiables",
@@ -160,6 +168,21 @@ def _render_form() -> bool:
             key="save_locally",
             help="Écrit aussi le fichier dans le dossier exports/ du projet.",
         )
+        member_column, teacher_column = st.columns(2)
+        with member_column:
+            st.text_area(
+                "Membres du groupe",
+                key="group_members",
+                max_chars=1000,
+                height=120,
+                help="Un nom par ligne. La page de garde reste utilisable si la liste est vide.",
+            )
+        with teacher_column:
+            st.text_input(
+                "Sous la direction de",
+                key="supervisor",
+                max_chars=120,
+            )
         st.text_area(
             "Contraintes ou consignes supplémentaires",
             key="extra_instructions",
@@ -256,6 +279,9 @@ def _build_documents(
             docx_bytes = generate_docx(
                 expose,
                 template_path=find_word_template(),
+                subject=str(st.session_state.subject),
+                group_members=_group_members(),
+                supervisor=str(st.session_state.supervisor).strip(),
                 **common,
             )
         except ExportError as exc:
@@ -295,6 +321,11 @@ def _build_documents(
     }
 
 
+def _group_members() -> list[str]:
+    raw = str(st.session_state.group_members)
+    return [line.strip(" -•\t") for line in raw.splitlines() if line.strip(" -•\t")]
+
+
 def _save_copies(
     enabled: bool,
     docx_bytes: bytes | None,
@@ -327,6 +358,8 @@ def _render_result() -> None:
     st.header(expose.title)
     st.markdown(f"*{expose.subtitle}*")
     st.metric("Sections générées", len(expose.sections))
+    minutes = estimate_speaking_minutes(expose, str(st.session_state.get("audience", "")))
+    st.caption(f"Temps de parole estimé : environ {minutes} minutes.")
     st.subheader("Aperçu du plan")
     for index, section in enumerate(expose.sections, start=1):
         st.markdown(f"{index}. {section.title}")
