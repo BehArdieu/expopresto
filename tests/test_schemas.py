@@ -114,8 +114,13 @@ def test_structure_bounds_are_enforced() -> None:
     with pytest.raises(ValidationError):
         Expose.model_validate(too_few_sections)
 
+    too_many_parts = valid_payload()
+    too_many_parts["sections"].append(too_many_parts["sections"][0])
+    with pytest.raises(ValidationError):
+        Expose.model_validate(too_many_parts)
+
     too_many_bullets = valid_payload()
-    too_many_bullets["sections"][0]["puces"] = ["Un", "Deux", "Trois", "Quatre", "Cinq"]
+    too_many_bullets["sections"][0]["puces"] = [f"Point {index}" for index in range(9)]
     with pytest.raises(ValidationError):
         Expose.model_validate(too_many_bullets)
 

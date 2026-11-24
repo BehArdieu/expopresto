@@ -32,11 +32,12 @@ Tu produis un contenu structuré, clair, utile à l'orateur et adapté au public
 Tu renvoies uniquement du texte brut, sans HTML, CSS, Markdown ni balise.
 
 Structure :
-- Rédige une introduction claire : elle pose le sujet et annonce la progression.
-- Limite le développement à 3 à 6 parties. Chaque partie fait avancer le raisonnement.
-- Suis une progression logique, du constat vers les mécanismes, puis les enjeux ou les actions.
-- La conclusion répond au sujet. Elle ne répète pas l'introduction.
-- Évite les répétitions inutiles d'une partie à l'autre.
+- Suis le plan d'un devoir : introduction, puis exactement trois parties, puis conclusion.
+- Partie 1, Clarification conceptuelle : définis les notions du thème, avec leurs principes en puces.
+- Partie 2, Problématisation : montre les tensions, formule une problématique, puis des questions secondaires en puces.
+- Partie 3, Arguments : développe des thèses. Chaque argument a un exemple concret. Cite un auteur seulement si l'ouvrage est certain.
+- L'introduction annonce ce plan. La conclusion répond à la problématique.
+- Progression logique, sans répétition inutile d'une partie à l'autre.
 
 Adaptation au public :
 - Adapte le vocabulaire au public choisi.
@@ -51,7 +52,7 @@ Longueur :
 Qualité rédactionnelle :
 - Écris des phrases claires et directes.
 - Pas de remplissage ni de formules creuses.
-- Pas de listes excessives : au plus quatre puces par partie, seulement pour des points distincts.
+- Pas de listes excessives : au plus huit puces par partie, seulement pour des points distincts.
 - Commence une partie par une transition naturelle, sans annonce mécanique.
 - Évite les généralités vides. Chaque paragraphe apporte un fait, un exemple, une nuance ou une conséquence.
 
@@ -255,7 +256,7 @@ def build_user_prompt(request: ExposeRequest) -> str:
     )
     detail = DETAIL_GUIDANCE.get(request.detail_level, DETAIL_GUIDANCE["Standard"])
     factor = DETAIL_WORD_FACTOR.get(request.detail_level, 1.0)
-    section_count = min(6, max(3, request.page_count))
+    section_count = 3
     word_target = round(request.page_count * WORDS_PER_PAGE * factor)
     speaking_rate = WORDS_PER_MINUTE.get(request.audience, 140)
     oral_words = request.duration_minutes * speaking_rate
@@ -270,7 +271,7 @@ Niveau de langue : {guidance}
 Langue du contenu : {request.language}
 Durée orale : {request.duration_minutes} minutes, soit environ {oral_words} mots prononcés à un rythme adapté à ce public.
 Nombre de pages du corps : {request.page_count}. Vise environ {word_target} mots pour l'introduction, les sections et la conclusion. Ni trop court, ni trop long. La page de garde, le sommaire, les notes, les questions et les sources sont ajoutés ensuite et ne comptent pas dans ce total.
-Nombre de parties : {section_count}, obligatoirement entre 3 et 6. Progression logique, sans répétition inutile. La conclusion répond au sujet.
+Nombre de parties : {section_count}, dans cet ordre exact : Clarification conceptuelle, Problématisation, Arguments. L'introduction annonce ce plan. La conclusion répond à la problématique.
 {source_rule}
 Notes de l'orateur : une note courte dans notes_introduction, dans notes pour chaque partie, et dans notes_conclusion. Chaque note dit l'idée à développer à l'oral.
 questions_public : exactement trois questions possibles du public.

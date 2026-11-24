@@ -25,6 +25,8 @@ def test_form_shows_the_requested_controls() -> None:
     assert "relu" in app.info[0].value
     assert "vérifier" in app.info[0].value
     assert app.text_input[0].label == "Thème de l'exposé"
+    assert app.text_input[1].label == "Matière"
+    assert app.text_input[1].value == "Philosophie"
     assert [box.label for box in app.selectbox] == [
         "Public visé",
         "Langue",
@@ -57,7 +59,11 @@ def test_form_shows_the_requested_controls() -> None:
     ]
     assert app.number_input[0].value == 10
     assert app.number_input[1].value == 4
-    assert app.text_area[0].label == "Contraintes ou consignes supplémentaires"
+    assert [area.label for area in app.text_area] == [
+        "Membres du groupe",
+        "Contraintes ou consignes supplémentaires",
+    ]
+    assert any(field.label == "Sous la direction de" for field in app.text_input)
     assert app.button(key=GENERATE).label == "Générer l'exposé"
     assert app.button(key=GENERATE).proto.type == "primary"
     assert app.button[1].label == "Réinitialiser"
