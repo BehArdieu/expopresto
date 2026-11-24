@@ -25,67 +25,102 @@ def test_document_contains_the_expose_structure() -> None:
     texts = [paragraph.text for paragraph in document.paragraphs]
     styles = {paragraph.text: paragraph.style.name for paragraph in document.paragraphs}
 
-    assert expose.title in texts
-    assert expose.subtitle in texts
-    assert "Expo Presto" in texts
-    assert any("22 novembre 2026" in text for text in texts)
-    assert "Sommaire" in texts
-    assert "1. Introduction" in texts
-    assert "3. D'où vient l'eau" in texts
-    assert styles[expose.title] == "Title"
-    assert styles["Introduction"] == "Heading 1"
-    assert styles["Développement"] == "Heading 1"
-    assert styles[expose.sections[0].title] == "Heading 2"
+    assert "REPUBLIQUE DU BENIN" in texts
+    assert "COLLEGE D'ENSEIGNEMENT GENERAL" in texts
+    assert "DE PAHOU" in texts
+    assert "PHILOSOPHIE" in texts
+    assert f"THEME : {expose.title}" in texts
+    assert "ANNEE ACADEMIQUE" in texts
+    assert "2026-2027" in texts
+    assert "PLAN" in texts
+    assert "INTRODUCTION" in texts
+    assert "I- D'OÙ VIENT L'EAU" in texts
+    assert "CONCLUSION" in texts
+    assert "BIBLIOGRAPHIE" in texts
+    assert styles["INTRODUCTION"] == "Heading 1"
+    assert styles["I- D'OÙ VIENT L'EAU"] == "Heading 1"
     assert styles["Captage"] == "List Bullet"
     assert styles[expose.introduction[0]] == "Normal"
+    assert "Notes pour l'orateur" in texts
+    assert "Questions possibles du public" in texts
+    assert "Membres du groupe :" in " ".join(cell.text for table in document.tables for row in table.rows for cell in row.cells)
+    assert any(
+        "Les sources doivent être vérifiées avant utilisation." in text for text in texts
+    )
+    assert any(text.startswith("Temps de parole estimé") for text in texts)
+    assert "1. D'où vient l'eau de notre ville ?" in texts
     assert "1. Agence de l'eau — https://www.eaufrance.fr" in texts
-    assert document.element.xml.count('w:type="page"') >= 3
+    assert len(document.sections) == 2
+    assert document.element.xml.count('w:type="page"') >= 2
+    assert "wp:anchor" in document.element.xml
     assert payload.startswith(b"PK")
 
 
 def test_layout_uses_consistent_margins_spacing_and_footer() -> None:
     expose = Expose.model_validate(valid_payload())
     document = Document(BytesIO(generate_docx(expose)))
-    section = document.sections[0]
+    body = document.sections[1]
 
     # Word arrondit les marges au twip : 2,5 cm revient à quelques EMU près.
     for margin in (
-        section.top_margin,
-        section.bottom_margin,
-        section.left_margin,
-        section.right_margin,
+        body.top_margin,
+        body.bottom_margin,
+        body.left_margin,
+        body.right_margin,
     ):
         assert abs(margin - Cm(2.5)) < 1000
-    assert section.different_first_page_header_footer is True
     assert document.styles["Normal"].paragraph_format.line_spacing == 1.15
-    footer = " ".join(paragraph.text for paragraph in section.footer.paragraphs)
-    assert expose.title in footer
-    assert "Expo Presto" in footer
+    assert document.styles["Normal"].font.name == "Times New Roman"
+    header = " ".join(paragraph.text for paragraph in body.header.paragraphs)
+    assert expose.title in header
+
+
+def test_cover_prints_the_group_and_the_supervisor() -> None:
+    expose = Expose.model_validate(valid_payload())
+    document = Document(
+        BytesIO(
+            generate_docx(
+                expose,
+                subject="Histoire",
+                group_members=["Amina K.", "Jean D."],
+                supervisor="M. Agossa",
+                generated_at=datetime(2026, 2, 1),
+            )
+        )
+    )
+    texts = [paragraph.text for paragraph in document.paragraphs]
+    cells = " ".join(
+        cell.text for table in document.tables for row in table.rows for cell in row.cells
+    )
+    assert "HISTOIRE" in texts
+    assert "2025-2026" in texts
+    assert "Amina K." in cells
+    assert "Jean D." in cells
+    assert "M. Agossa" in cells
 
 
 def test_speaker_notes_follow_the_hierarchy_only_when_requested() -> None:
-    payload = valid_payload()
-    payload["notes_introduction"] = ["Ouvrir avec une question."]
-    payload["sections"][0]["notes"] = ["Montrer le schéma du réseau."]
-    payload["notes_conclusion"] = ["Revenir sur l'idée principale."]
-    expose = Expose.model_validate(payload)
+    expose = Expose.model_validate(valid_payload())
 
     without_notes = Document(BytesIO(generate_docx(expose, include_speaker_notes=False)))
     without_text = [paragraph.text for paragraph in without_notes.paragraphs]
     assert "Notes de l'orateur" not in without_text
-    assert "Ouvrir avec une question." not in without_text
+    assert "Notes pour l'orateur" in without_text
+    assert "Ouvrir avec une question." in without_text
 
     with_notes = Document(BytesIO(generate_docx(expose, include_speaker_notes=True)))
     styles = {paragraph.text: paragraph.style.name for paragraph in with_notes.paragraphs}
     assert styles["Ouvrir avec une question."] == "Normal"
     assert styles["Montrer le schéma du réseau."] == "Normal"
-    assert "Notes de l'orateur" in styles
+    assert styles["Notes pour l'orateur"] == "Heading 1"
     note_levels = [
         paragraph.style.name
         for paragraph in with_notes.paragraphs
         if paragraph.text == "Notes de l'orateur"
     ]
-    assert note_levels == ["Heading 2", "Heading 3", "Heading 2"]
+    assert note_levels[0] == "Heading 2"
+    assert "Heading 3" in note_levels
+    assert note_levels[-1] == "Heading 2"
 
 
 def test_custom_template_keeps_its_footer_and_drops_old_body(tmp_path) -> None:
@@ -143,7 +178,7 @@ def test_control_characters_still_produce_a_valid_document() -> None:
 
     document = Document(BytesIO(generate_docx(expose)))
 
-    assert any(paragraph.text == "L'eau" for paragraph in document.paragraphs)
+    assert any("L'eau" in paragraph.text for paragraph in document.paragraphs)
 
 
 def test_download_filename_is_ascii_and_safe() -> None:
