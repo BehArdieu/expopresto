@@ -27,6 +27,7 @@ def generate_pptx(
     audience: str = "",
     duration_minutes: int | None = None,
     part_numbering: str = DEFAULT_PART_NUMBERING,
+    illustrations: list[bytes | None] | None = None,
 ) -> bytes:
     """Construit le fichier .pptx en mémoire."""
     moment = generated_at or datetime.now()
@@ -37,6 +38,7 @@ def generate_pptx(
     presentation.core_properties.subject = expose.subtitle
     presentation.core_properties.author = "Expo Presto"
     layout = _blank_layout(presentation)
+    pictures = list(illustrations or [])
 
     _add_title_slide(
         presentation,
@@ -67,6 +69,7 @@ def generate_pptx(
             join_marker(index, part_numbering, section.title),
             _points(section.paragraphs, section.bullets),
             section.notes if include_speaker_notes else [],
+            pictures[index - 1] if index - 1 < len(pictures) else None,
         )
     _add_content_slide(
         presentation,
@@ -171,6 +174,7 @@ def _add_content_slide(
     title: str,
     bullets: list[str],
     notes: list[str],
+    image: bytes | None = None,
 ) -> None:
     slide = presentation.slides.add_slide(layout)
     _add_accent(slide, presentation.slide_width)
@@ -186,7 +190,10 @@ def _add_content_slide(
         color=BRAND,
         align=PP_ALIGN.LEFT,
     )
-    body = slide.shapes.add_textbox(Inches(0.8), Inches(1.6), Inches(11.6), Inches(5.2))
+    text_width = Inches(7.2) if image else Inches(11.6)
+    body = slide.shapes.add_textbox(Inches(0.8), Inches(1.6), text_width, Inches(5.2))
+    if image:
+        slide.shapes.add_picture(BytesIO(image), Inches(8.3), Inches(1.8), Inches(4.4), Inches(4.4))
     frame = body.text_frame
     frame.word_wrap = True
     for index, bullet in enumerate(bullets):

@@ -50,6 +50,7 @@ class Section(StrictModel):
     paragraphs: list[NonEmptyText] = Field(alias="paragraphes", min_length=1)
     bullets: list[NonEmptyText] = Field(alias="puces", max_length=8)
     notes: list[NonEmptyText] = Field(alias="notes", min_length=1, max_length=3)
+    illustration: PlainText = Field(default="", alias="illustration", max_length=400)
 
 
 class Expose(StrictModel):

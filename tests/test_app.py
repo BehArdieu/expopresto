@@ -24,17 +24,7 @@ def test_form_shows_the_requested_controls() -> None:
     assert app.subheader[0].value == "Un thème. Un exposé. Presto."
     assert "relu" in app.info[0].value
     assert "vérifier" in app.info[0].value
-    assert app.text_input[0].label == "Thème de l'exposé"
-    assert [field.label for field in app.text_input] == [
-        "Thème de l'exposé",
-        "Pays ou institution",
-        "Tutelle ou ministère",
-        "Établissement",
-        "Lieu",
-        "Matière",
-        "Année",
-        "Sous la direction de",
-    ]
+    assert [field.label for field in app.text_input] == ["Thème de l'exposé"]
     assert [box.label for box in app.selectbox] == [
         "Public visé",
         "Langue",
@@ -63,8 +53,10 @@ def test_form_shows_the_requested_controls() -> None:
     assert [box.label for box in app.checkbox] == [
         "Inclure les notes de l'orateur",
         "Demander des sources récentes et fiables",
+        "Inclure des illustrations",
         "Enregistrer une copie dans exports/",
     ]
+    assert app.checkbox[2].value is False
     assert [field.label for field in app.number_input] == [
         "Durée de l'exposé en minutes",
         "Nombre de pages souhaité",
@@ -73,10 +65,8 @@ def test_form_shows_the_requested_controls() -> None:
     assert app.number_input[1].value == 4
     assert [area.label for area in app.text_area] == [
         "Plan imposé",
-        "Membres du groupe",
         "Contraintes ou consignes supplémentaires",
     ]
-    assert any(field.label == "Sous la direction de" for field in app.text_input)
     assert app.button(key=GENERATE).label == "Générer l'exposé"
     assert app.button(key=GENERATE).proto.type == "primary"
     assert app.button[1].label == "Réinitialiser"

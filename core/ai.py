@@ -170,6 +170,7 @@ class ExposeRequest:
     detail_level: str = "Standard"
     include_speaker_notes: bool = False
     recent_sources: bool = False
+    include_illustrations: bool = False
     outline: tuple[OutlinePart, ...] = ()
 
 
@@ -246,6 +247,8 @@ def generate_expose(request: ExposeRequest) -> Expose:
         )
 
     expose = parse_expose(message.content)
+    if request.include_illustrations:
+        _require_illustrations(expose)
     if request.outline:
         try:
             expose = apply_outline(expose, request.outline)
@@ -264,6 +267,8 @@ def build_user_prompt(request: ExposeRequest) -> str:
     detail = DETAIL_GUIDANCE.get(request.detail_level, DETAIL_GUIDANCE["Standard"])
     factor = DETAIL_WORD_FACTOR.get(request.detail_level, 1.0)
     plan_rule, _section_count = _plan_rule(request)
+    shape = JSON_SHAPE_WITH_ILLUSTRATIONS if request.include_illustrations else JSON_SHAPE
+    illustration_rule = _illustration_rule(request.include_illustrations)
     word_target = round(request.page_count * WORDS_PER_PAGE * factor)
     speaking_rate = WORDS_PER_MINUTE.get(request.audience, 140)
     oral_words = request.duration_minutes * speaking_rate
@@ -277,12 +282,13 @@ Niveau de langue : {guidance}
 {detail}
 Langue du contenu : {request.language}
 Durée orale : {request.duration_minutes} minutes, soit environ {oral_words} mots prononcés à un rythme adapté à ce public.
-Nombre de pages du corps : {request.page_count}. Vise environ {word_target} mots pour l'introduction, les sections et la conclusion. Ni trop court, ni trop long. La page de garde, le sommaire, les notes, les questions et les sources sont ajoutés ensuite et ne comptent pas dans ce total.
+Nombre de pages du corps : {request.page_count}. Vise environ {word_target} mots pour l'introduction, les sections et la conclusion. Ni trop court, ni trop long. Le plan, les notes, les questions et les sources sont ajoutés ensuite et ne comptent pas dans ce total.
 {plan_rule}
 L'introduction annonce ce plan. La conclusion répond au sujet.
 {source_rule}
 Notes de l'orateur : une note courte dans notes_introduction, dans notes pour chaque partie, et dans notes_conclusion. Chaque note dit l'idée à développer à l'oral.
 questions_public : exactement trois questions possibles du public.
+{illustration_rule}
 Contraintes supplémentaires : {constraints}
 
 Le corps du texte (titres, paragraphes, puces, commentaires de sources) est rédigé en {request.language}.
@@ -290,7 +296,7 @@ Les clés du JSON restent exactement celles du schéma.
 Remplace chaque « string » par le vrai texte. Le mot string ne doit apparaître dans aucune valeur.
 
 Renvoie uniquement cet objet JSON :
-{JSON_SHAPE}
+{shape}
 """
 
 
@@ -438,6 +444,39 @@ def _is_exhausted_quota(lowered: str) -> bool:
 
 def _is_temporary_rate_limit(lowered: str) -> bool:
     return "rate_limit" in lowered or "rate limit" in lowered
+
+
+JSON_SHAPE_WITH_ILLUSTRATIONS = JSON_SHAPE.replace(
+    '      "notes": ["string"]\n',
+    '      "notes": ["string"],\n      "illustration": "string"\n',
+)
+
+
+def _illustration_rule(include_illustrations: bool) -> str:
+    if not include_illustrations:
+        return "N'ajoute pas la clé illustration."
+    return (
+        "Illustrations : pour chaque section, remplis illustration avec une phrase "
+        "qui décrit une scène simple à dessiner. Pas de texte à écrire dans l'image, "
+        "pas de personne réelle, pas de logo."
+    )
+
+
+def _require_illustrations(expose: Expose) -> None:
+    missing = [
+        f"sections → {index} → illustration"
+        for index, section in enumerate(expose.sections)
+        if not section.illustration.strip()
+    ]
+    if not missing:
+        return
+    details = "\n".join(f"- {item}" for item in missing)
+    raise InvalidAIResponseError(
+        "Les descriptions d'illustration demandées sont incomplètes. "
+        "Aucun fichier n'a été créé.\n\n"
+        f"{details}\n\n"
+        "Relancez la génération."
+    )
 
 
 def _plan_rule(request: ExposeRequest) -> tuple[str, int]:

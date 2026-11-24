@@ -1,5 +1,6 @@
 """Tests de la mise en page Word, sans appel réseau."""
 
+import base64
 from datetime import datetime
 from io import BytesIO
 
@@ -23,13 +24,6 @@ def test_document_contains_the_expose_structure() -> None:
     payload = generate_docx(
         expose,
         generated_at=datetime(2026, 11, 22, 9, 0),
-        cover_lines=[
-            "REPUBLIQUE DU BENIN",
-            "COLLEGE D'ENSEIGNEMENT GENERAL",
-            "DE PAHOU",
-        ],
-        subject="Philosophie",
-        academic_year_label="2026-2027",
         part_numbering="I. II. III.",
         sub_numbering="Sans numéro",
     )
@@ -37,13 +31,7 @@ def test_document_contains_the_expose_structure() -> None:
     texts = [paragraph.text for paragraph in document.paragraphs]
     styles = {paragraph.text: paragraph.style.name for paragraph in document.paragraphs}
 
-    assert "REPUBLIQUE DU BENIN" in texts
-    assert "COLLEGE D'ENSEIGNEMENT GENERAL" in texts
-    assert "DE PAHOU" in texts
-    assert "Philosophie" in texts
-    assert f"THEME : {expose.title}" in texts
-    assert "ANNEE ACADEMIQUE" in texts
-    assert "2026-2027" in texts
+    assert expose.title in texts
     assert "PLAN" in texts
     assert "INTRODUCTION" in texts
     assert "I. D'où vient l'eau" in texts
@@ -61,16 +49,15 @@ def test_document_contains_the_expose_structure() -> None:
     assert any(text.startswith("Temps de parole estimé") for text in texts)
     assert "1. D'où vient l'eau de notre ville ?" in texts
     assert "1. Agence de l'eau — https://www.eaufrance.fr" in texts
-    assert len(document.sections) == 2
+    assert len(document.sections) == 1
     assert document.element.xml.count('w:type="page"') >= 2
-    assert "wp:anchor" in document.element.xml
     assert payload.startswith(b"PK")
 
 
 def test_layout_uses_consistent_margins_spacing_and_footer() -> None:
     expose = Expose.model_validate(valid_payload())
     document = Document(BytesIO(generate_docx(expose)))
-    body = document.sections[1]
+    body = document.sections[0]
 
     # Word arrondit les marges au twip : 2,5 cm revient à quelques EMU près.
     for margin in (
@@ -86,42 +73,27 @@ def test_layout_uses_consistent_margins_spacing_and_footer() -> None:
     assert expose.title in header
 
 
-def test_cover_prints_the_group_and_the_supervisor() -> None:
+TINY_PNG = base64.b64decode(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+)
+
+
+def test_numbering_and_illustrations_are_inserted() -> None:
     expose = Expose.model_validate(valid_payload())
     document = Document(
         BytesIO(
             generate_docx(
                 expose,
-                subject="Histoire",
-                group_members=["Amina K.", "Jean D."],
-                supervisor="M. Agossa",
-                academic_year_label="2025-2026",
                 part_numbering="A. B. C.",
                 sub_numbering="1.1  1.2  1.3",
+                illustrations=[TINY_PNG, None],
             )
         )
     )
     texts = [paragraph.text for paragraph in document.paragraphs]
-    cells = " ".join(
-        cell.text for table in document.tables for row in table.rows for cell in row.cells
-    )
-    assert "Histoire" in texts
-    assert "2025-2026" in texts
     assert "A. D'où vient l'eau" in texts
     assert "1.1 Captage" in texts
-    assert "Amina K." in cells
-    assert "Jean D." in cells
-    assert "M. Agossa" in cells
-
-
-def test_blank_cover_lines_are_omitted() -> None:
-    expose = Expose.model_validate(valid_payload())
-    document = Document(BytesIO(generate_docx(expose, subject="", academic_year_label="")))
-    texts = [paragraph.text for paragraph in document.paragraphs]
-    assert "REPUBLIQUE DU BENIN" not in texts
-    assert "ANNEE ACADEMIQUE" not in texts
-    assert "1. D'où vient l'eau" in texts
-    assert "a. Captage" in texts
+    assert len(document.inline_shapes) == 1
 
 
 def test_speaker_notes_follow_the_hierarchy_only_when_requested() -> None:

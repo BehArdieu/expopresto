@@ -1,8 +1,10 @@
 """Tests du diaporama, sans appel réseau."""
 
+import base64
 from io import BytesIO
 
 from pptx import Presentation
+from pptx.enum.shapes import MSO_SHAPE_TYPE
 
 from core.pptx_generator import generate_pptx
 from core.schemas import Expose
@@ -44,3 +46,14 @@ def test_speaker_notes_are_added_only_when_requested() -> None:
     assert "Ouvrir avec une question." in noted
     assert "Montrer le schéma du réseau." in noted
     assert "Revenir sur l'idée principale." in noted
+
+
+def test_section_slide_can_show_an_illustration() -> None:
+    image = base64.b64decode(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+    )
+    presentation = Presentation(
+        BytesIO(generate_pptx(_expose_with_notes(), illustrations=[image]))
+    )
+    section_slide = presentation.slides[3]
+    assert any(shape.shape_type == MSO_SHAPE_TYPE.PICTURE for shape in section_slide.shapes)
