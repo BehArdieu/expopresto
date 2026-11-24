@@ -88,13 +88,13 @@ Streamlit affiche une adresse locale, en général `http://localhost:8501`.
 2. Choisissez le public, la durée (de 1 à 90 minutes), le nombre de pages (de 1 à 20) et la langue.
 3. Choisissez le format : Word, PowerPoint, ou les deux.
 4. Choisissez le niveau de détail : simple, standard ou détaillé.
-5. Cochez, si besoin, les notes de l’orateur, les sources récentes et fiables, et la copie dans `exports/`.
+5. Cochez, si besoin, les notes de l’orateur, les sources récentes et fiables, les illustrations, et la copie dans `exports/`.
 6. Ajoutez, si besoin, des consignes supplémentaires.
 7. Cliquez sur **Générer l’exposé**.
 8. Relisez le titre, le sous-titre et le plan, puis téléchargez le ou les fichiers.
 9. **Réinitialiser** efface le formulaire et le dernier document généré.
 
-Le document Word suit la forme d’un devoir : page de garde, plan, introduction, parties, conclusion et bibliographie. Rien n’est imposé. Le pays, la tutelle, l’établissement, le lieu, la matière, l’année, les membres et la direction se remplissent dans le formulaire, ou à l’avance dans `.env`. Une ligne vide n’est pas imprimée.
+Le document Word commence par le titre, puis le plan, l’introduction, les parties, la conclusion et la bibliographie.
 
 Le plan non plus n’est pas fixe. Sans plan saisi, l’exposé en propose un, entre 3 et 6 parties, selon le thème. Si vous en avez déjà un, écrivez un titre par ligne dans **Plan imposé**, et une sous-partie avec un tiret. Ces titres sont repris tels quels.
 
@@ -102,11 +102,13 @@ La numérotation des parties et des sous-parties se choisit comme une liste Word
 
 Les notes de l’orateur figurent toujours dans le Word. Si vous cochez l’option, elles sont aussi placées à côté du texte et dans le volet de notes de PowerPoint. Les sources restent des pistes à vérifier avant utilisation : l’application ne garantit ni la date ni le lien.
 
+L’option **Inclure des illustrations** demande une image par partie, quatre au maximum. Elle n’est pas cochée par défaut. Chaque image est un appel supplémentaire à l’API et consomme des crédits. Si une image échoue, le texte reste téléchargeable et l’interface signale l’échec. Le modèle d’image se règle avec `OPENAI_IMAGE_MODEL` ; sinon `dall-e-3` est utilisé. Relisez les images avant de les présenter.
+
 ### Modèle Word
 
 Si un fichier `modele_expose.docx` est placé à côté de `app.py`, il sert de base au `.docx` : styles, marges et pied de page déjà présents sont conservés, puis le contenu de l’exposé est ajouté. Le titre de l’exposé est ajouté au pied de page s’il n’y figure pas.
 
-Sans ce fichier, Expo Presto compose la page de garde avec les champs remplis : Times New Roman, marges de 2,5 cm pour le corps, interligne 1,15. Les variables `SCHOOL_COUNTRY`, `SCHOOL_MINISTRY`, `SCHOOL_NAME`, `SCHOOL_PLACE`, `SCHOOL_SUBJECT` et `SCHOOL_YEAR` préremplissent le formulaire.
+Sans ce fichier, Expo Presto compose le document en Times New Roman, avec des marges de 2,5 cm et un interligne de 1,15. Le titre figure en tête de page.
 
 Le modèle doit être un vrai document Word, de préférence avec les styles standard (Titre, Titre 1, Titre 2, Titre 3, Normal, Liste à puces). S’il est illisible, l’interface le dit et le document Word n’est pas produit.
 
@@ -140,6 +142,7 @@ core/ai.py              Appel OpenAI et prompt
 core/schemas.py         Validation Pydantic
 core/docx_generator.py  Fichier Word
 core/pptx_generator.py  Diaporama PowerPoint
+core/images.py          Illustrations optionnelles
 tests/                  Validation, mise en page et parcours de l'interface
 ```
 

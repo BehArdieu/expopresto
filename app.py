@@ -11,7 +11,8 @@ from core.ai import (
     estimate_speaking_minutes,
     generate_expose,
 )
-from core.config import load_settings, school_identity
+from core.config import load_settings
+from core.images import generate_illustrations
 from core.docx_generator import (
     build_download_filename,
     find_word_template,
@@ -46,7 +47,6 @@ RESULT_SAVED = "result_saved"
 
 
 def _form_defaults() -> dict:
-    identity = school_identity()
     return {
         "theme": "",
         "audience": AUDIENCES[0],
@@ -60,15 +60,8 @@ def _form_defaults() -> dict:
         "imposed_plan": "",
         "include_speaker_notes": False,
         "recent_sources": False,
+        "include_illustrations": False,
         "save_locally": False,
-        "country": identity["country"],
-        "ministry": identity["ministry"],
-        "establishment": identity["school"],
-        "place": identity["place"],
-        "subject": identity["subject"],
-        "academic_year": identity["year"],
-        "group_members": "",
-        "supervisor": "",
         "extra_instructions": "",
     }
 
@@ -208,42 +201,18 @@ def _render_form() -> bool:
             ),
         )
         st.checkbox(
+            "Inclure des illustrations",
+            key="include_illustrations",
+            help=(
+                "Ajoute une image par partie, quatre au maximum. "
+                "Cela consomme des crédits image en plus du texte."
+            ),
+        )
+        st.checkbox(
             "Enregistrer une copie dans exports/",
             key="save_locally",
             help="Écrit aussi le fichier dans le dossier exports/ du projet.",
         )
-        st.caption("Page de garde : laissez vide ce qui ne doit pas apparaître.")
-        country_column, ministry_column = st.columns(2)
-        with country_column:
-            st.text_input("Pays ou institution", key="country", max_chars=120)
-        with ministry_column:
-            st.text_input("Tutelle ou ministère", key="ministry", max_chars=180)
-        school_column, place_column = st.columns(2)
-        with school_column:
-            st.text_input("Établissement", key="establishment", max_chars=160)
-        with place_column:
-            st.text_input("Lieu", key="place", max_chars=80)
-        subject_column, year_column = st.columns(2)
-        with subject_column:
-            st.text_input("Matière", key="subject", max_chars=80)
-        with year_column:
-            st.text_input(
-                "Année",
-                key="academic_year",
-                max_chars=40,
-                placeholder="2026-2027",
-            )
-        member_column, teacher_column = st.columns(2)
-        with member_column:
-            st.text_area(
-                "Membres du groupe",
-                key="group_members",
-                max_chars=1000,
-                height=120,
-                help="Un nom par ligne.",
-            )
-        with teacher_column:
-            st.text_input("Sous la direction de", key="supervisor", max_chars=120)
         st.text_area(
             "Contraintes ou consignes supplémentaires",
             key="extra_instructions",
@@ -294,6 +263,7 @@ def _read_request() -> ExposeRequest | None:
         detail_level=str(st.session_state.detail_level),
         include_speaker_notes=bool(st.session_state.include_speaker_notes),
         recent_sources=bool(st.session_state.recent_sources),
+        include_illustrations=bool(st.session_state.include_illustrations),
         outline=outline,
     )
 
@@ -301,9 +271,17 @@ def _read_request() -> ExposeRequest | None:
 def _generate(request: ExposeRequest) -> None:
     output_format = str(st.session_state.output_format)
     try:
-        with st.spinner("Génération de votre exposé…"):
+        spinner = (
+            "Génération de votre exposé et des illustrations…"
+            if request.include_illustrations
+            else "Génération de votre exposé…"
+        )
+        with st.spinner(spinner):
             expose = generate_expose(request)
-            documents = _build_documents(request, expose, output_format)
+            illustrations, illustration_error = _load_illustrations(request, expose)
+            documents = _build_documents(request, expose, output_format, illustrations)
+            if illustration_error:
+                documents["warnings"].append(illustration_error)
     except ExpoPrestoError as exc:
         st.error(str(exc))
         return
@@ -326,10 +304,23 @@ def _generate(request: ExposeRequest) -> None:
         st.error(message)
 
 
+def _load_illustrations(
+    request: ExposeRequest,
+    expose: Expose,
+) -> tuple[list[bytes | None] | None, str | None]:
+    if not request.include_illustrations:
+        return None, None
+    try:
+        return generate_illustrations(expose), None
+    except ExpoPrestoError as exc:
+        return None, str(exc)
+
+
 def _build_documents(
     request: ExposeRequest,
     expose: Expose,
     output_format: str,
+    illustrations: list[bytes | None] | None = None,
 ) -> dict:
     want_word = output_format != POWERPOINT_FORMAT
     want_pptx = output_format != WORD_FORMAT
@@ -348,18 +339,9 @@ def _build_documents(
             docx_bytes = generate_docx(
                 expose,
                 template_path=find_word_template(),
-                subject=str(st.session_state.subject),
-                group_members=_group_members(),
-                supervisor=str(st.session_state.supervisor).strip(),
-                cover_lines=[
-                    str(st.session_state.country),
-                    str(st.session_state.ministry),
-                    str(st.session_state.establishment),
-                    str(st.session_state.place),
-                ],
-                academic_year_label=str(st.session_state.academic_year),
                 part_numbering=part_numbering,
                 sub_numbering=sub_numbering,
+                illustrations=illustrations,
                 **common,
             )
         except ExportError as exc:
@@ -369,6 +351,7 @@ def _build_documents(
             pptx_bytes = generate_pptx(
                 expose,
                 part_numbering=part_numbering,
+                illustrations=illustrations,
                 **common,
             )
         except ExportError as exc:
@@ -401,11 +384,6 @@ def _build_documents(
         "saved": saved,
         "warnings": warnings,
     }
-
-
-def _group_members() -> list[str]:
-    raw = str(st.session_state.group_members)
-    return [line.strip(" -•\t") for line in raw.splitlines() if line.strip(" -•\t")]
 
 
 def _save_copies(
