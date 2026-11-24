@@ -19,6 +19,7 @@ from core.ai import (
     generate_expose,
     parse_expose,
 )
+from core.outline import OutlinePart
 from core.schemas import Expose
 from core.config import Settings
 from tests.test_schemas import valid_payload
@@ -37,9 +38,8 @@ def _request() -> ExposeRequest:
 
 def test_prompt_requires_a_clear_and_reliable_expose() -> None:
     prompt = build_user_prompt(_request())
-    assert "Clarification conceptuelle" in prompt
-    assert "Problématisation" in prompt
-    assert "Arguments" in prompt
+    assert "Aucun plan imposé" in prompt
+    assert "entre 3 et 6" in prompt
     assert "questions_public" in prompt
     assert "notes_introduction" in prompt
     assert "vérifiées avant utilisation" in prompt
@@ -52,6 +52,26 @@ def test_prompt_requires_a_clear_and_reliable_expose() -> None:
         "questions possibles du public",
     ):
         assert fragment in SYSTEM_PROMPT
+
+
+def test_prompt_keeps_an_imposed_plan() -> None:
+    request = ExposeRequest(
+        theme="L'eau",
+        audience="Collège",
+        duration_minutes=10,
+        page_count=4,
+        language="Français",
+        extra_instructions="",
+        outline=(
+            OutlinePart("Clarification conceptuelle", ("La démocratie",)),
+            OutlinePart("Problématisation"),
+        ),
+    )
+    prompt = build_user_prompt(request)
+    assert "Plan imposé" in prompt
+    assert "Clarification conceptuelle" in prompt
+    assert "La démocratie" in prompt
+    assert "Problématisation" in prompt
 
 
 def test_prompt_asks_for_the_exact_french_keys() -> None:

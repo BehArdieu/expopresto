@@ -15,6 +15,7 @@ from openai import (
 from pydantic import ValidationError
 
 from core.config import load_settings
+from core.outline import OutlineError, OutlinePart, apply_outline
 from core.schemas import Expose
 
 logger = logging.getLogger(__name__)
@@ -32,12 +33,11 @@ Tu produis un contenu structuré, clair, utile à l'orateur et adapté au public
 Tu renvoies uniquement du texte brut, sans HTML, CSS, Markdown ni balise.
 
 Structure :
-- Suis le plan d'un devoir : introduction, puis exactement trois parties, puis conclusion.
-- Partie 1, Clarification conceptuelle : définis les notions du thème, avec leurs principes en puces.
-- Partie 2, Problématisation : montre les tensions, formule une problématique, puis des questions secondaires en puces.
-- Partie 3, Arguments : développe des thèses. Chaque argument a un exemple concret. Cite un auteur seulement si l'ouvrage est certain.
-- L'introduction annonce ce plan. La conclusion répond à la problématique.
+- Introduction, puis les parties du développement, puis une conclusion qui répond au sujet.
+- S'il y a un plan imposé, suis exactement ses titres, son ordre et ses sous-parties.
+- Sinon, choisis entre 3 et 6 parties adaptées au thème. N'utilise pas un plan type fixe.
 - Progression logique, sans répétition inutile d'une partie à l'autre.
+- Cite un auteur seulement si l'ouvrage est certain.
 
 Adaptation au public :
 - Adapte le vocabulaire au public choisi.
@@ -170,6 +170,7 @@ class ExposeRequest:
     detail_level: str = "Standard"
     include_speaker_notes: bool = False
     recent_sources: bool = False
+    outline: tuple[OutlinePart, ...] = ()
 
 
 def generate_expose(request: ExposeRequest) -> Expose:
@@ -244,7 +245,13 @@ def generate_expose(request: ExposeRequest) -> Expose:
             "Relancez la génération."
         )
 
-    return parse_expose(message.content)
+    expose = parse_expose(message.content)
+    if request.outline:
+        try:
+            expose = apply_outline(expose, request.outline)
+        except OutlineError as exc:
+            raise InvalidAIResponseError(str(exc)) from exc
+    return expose
 
 
 def build_user_prompt(request: ExposeRequest) -> str:
@@ -256,7 +263,7 @@ def build_user_prompt(request: ExposeRequest) -> str:
     )
     detail = DETAIL_GUIDANCE.get(request.detail_level, DETAIL_GUIDANCE["Standard"])
     factor = DETAIL_WORD_FACTOR.get(request.detail_level, 1.0)
-    section_count = 3
+    plan_rule, _section_count = _plan_rule(request)
     word_target = round(request.page_count * WORDS_PER_PAGE * factor)
     speaking_rate = WORDS_PER_MINUTE.get(request.audience, 140)
     oral_words = request.duration_minutes * speaking_rate
@@ -271,7 +278,8 @@ Niveau de langue : {guidance}
 Langue du contenu : {request.language}
 Durée orale : {request.duration_minutes} minutes, soit environ {oral_words} mots prononcés à un rythme adapté à ce public.
 Nombre de pages du corps : {request.page_count}. Vise environ {word_target} mots pour l'introduction, les sections et la conclusion. Ni trop court, ni trop long. La page de garde, le sommaire, les notes, les questions et les sources sont ajoutés ensuite et ne comptent pas dans ce total.
-Nombre de parties : {section_count}, dans cet ordre exact : Clarification conceptuelle, Problématisation, Arguments. L'introduction annonce ce plan. La conclusion répond à la problématique.
+{plan_rule}
+L'introduction annonce ce plan. La conclusion répond au sujet.
 {source_rule}
 Notes de l'orateur : une note courte dans notes_introduction, dans notes pour chaque partie, et dans notes_conclusion. Chaque note dit l'idée à développer à l'oral.
 questions_public : exactement trois questions possibles du public.
@@ -430,6 +438,29 @@ def _is_exhausted_quota(lowered: str) -> bool:
 
 def _is_temporary_rate_limit(lowered: str) -> bool:
     return "rate_limit" in lowered or "rate limit" in lowered
+
+
+def _plan_rule(request: ExposeRequest) -> tuple[str, int]:
+    if request.outline:
+        lines = []
+        for index, part in enumerate(request.outline, start=1):
+            lines.append(f"{index}. {part.title}")
+            for subpoint in part.subpoints:
+                lines.append(f"   - {subpoint}")
+        body = "\n".join(lines)
+        return (
+            "Plan imposé. Crée exactement une section par titre, dans cet ordre, "
+            "et recopie chaque titre tel quel dans la clé titre.\n"
+            f"{body}\n"
+            "Les puces de chaque section reprennent ses sous-parties, dans le même ordre.",
+            len(request.outline),
+        )
+    section_count = min(6, max(3, request.page_count))
+    return (
+        f"Aucun plan imposé. Choisis {section_count} parties, entre 3 et 6, "
+        "avec des titres adaptés au thème.",
+        section_count,
+    )
 
 
 def estimate_speaking_minutes(expose: Expose, audience: str = "") -> int:
