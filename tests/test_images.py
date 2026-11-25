@@ -5,7 +5,7 @@ import json
 
 import pytest
 
-from core.images import _http_get, fetch_illustrations
+from core.images import _http_get, _search_terms, fetch_illustrations
 from core.schemas import Expose
 from tests.test_schemas import valid_payload
 
@@ -81,7 +81,7 @@ def test_missing_image_is_reported_without_failing(monkeypatch) -> None:
     images, warnings = fetch_illustrations(_expose(1))
 
     assert images == [None]
-    assert warnings == ["Aucune image libre trouvée pour « Partie 0 »."]
+    assert warnings == ["Aucune image libre trouvée pour « Partie 0 » sur Wikimedia Commons."]
 
 
 def test_search_stops_after_four_sections(monkeypatch) -> None:
@@ -93,9 +93,10 @@ def test_search_stops_after_four_sections(monkeypatch) -> None:
         return json.dumps({"query": {}}).encode()
 
     monkeypatch.setattr("core.images._http_get", fake_get)
-    images, warnings = fetch_illustrations(_expose(6))
+    expose = _expose(6)
+    images, warnings = fetch_illustrations(expose)
 
-    assert calls == 4
+    assert calls == 4 * len(_search_terms(expose.sections[0], expose))
     assert images == [None, None, None, None]
     assert len(warnings) == 4
 
@@ -119,6 +120,24 @@ def test_address_outside_wikimedia_is_ignored(monkeypatch) -> None:
 
     assert images == [None]
     assert warnings[0].startswith("Aucune image libre")
+
+
+def test_a_sentence_title_is_searched_by_its_longest_word() -> None:
+    expose = _expose(1)
+    section = expose.sections[0].model_copy(
+        update={
+            "title": "Introduction à la photosynthèse",
+            "bullets": [],
+            "paragraphs": ["Ok."],
+        }
+    )
+    expose = expose.model_copy(update={"title": "Les plantes", "sections": [section]})
+
+    terms = _search_terms(section, expose)
+
+    assert terms[0] == "photosynthèse"
+    assert "introduction" in terms
+    assert all("introduction à" not in term for term in terms)
 
 
 def test_http_get_refuses_a_foreign_address() -> None:

@@ -102,7 +102,7 @@ La numérotation des parties et des sous-parties se choisit comme une liste Word
 
 Les notes de l’orateur figurent toujours dans le Word. Si vous cochez l’option, elles sont aussi placées à côté du texte et dans le volet de notes de PowerPoint. Les sources restent des pistes à vérifier avant utilisation : l’application ne garantit ni la date ni le lien.
 
-L’option **Inclure des illustrations** cherche jusqu’à quatre images, une par partie, sur Wikimedia Commons. Seules les images libres (domaine public, CC0, CC BY, CC BY-SA, GFDL) sont retenues. La source, la licence et l’auteur sont indiqués sous l’image. Aucun crédit OpenAI supplémentaire n’est utilisé. Si aucune image ne convient, le texte reste téléchargeable et l’interface le signale. Vérifiez que l’image correspond bien au propos.
+L’option **Inclure des illustrations** cherche jusqu’à quatre images sur Wikimedia Commons. La recherche utilise les mots importants des sous-parties et du texte, puis le titre de la partie, puis le thème. Le titre complet d’une phrase n’est pas envoyé tel quel : « Introduction à la photosynthèse » est cherché comme « photosynthèse ». Seules les images libres (domaine public, CC0, CC BY, CC BY-SA, GFDL) sont retenues. La source, la licence et l’auteur sont indiqués sous l’image. Si aucune image ne convient, le texte reste téléchargeable et l’interface le signale. Vérifiez que l’image correspond bien au propos.
 
 ### Modèle Word
 
