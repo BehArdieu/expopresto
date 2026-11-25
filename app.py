@@ -204,8 +204,9 @@ def _render_form() -> bool:
             "Inclure des illustrations",
             key="include_illustrations",
             help=(
-                "Ajoute jusqu'à quatre images libres trouvées sur Wikimedia Commons, "
-                "une par partie. La source et la licence sont indiquées sous l'image."
+                "Cherche sur Wikimedia Commons à partir des mots importants de la partie, "
+                "puis du thème. Quatre images au maximum. La source et la licence "
+                "sont indiquées sous l'image."
             ),
         )
         st.checkbox(

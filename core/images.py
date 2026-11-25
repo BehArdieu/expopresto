@@ -14,7 +14,17 @@ from core.schemas import Expose
 logger = logging.getLogger(__name__)
 
 MAX_ILLUSTRATIONS = 4
+MAX_QUERIES = 6
 MAX_IMAGE_BYTES = 8_000_000
+_STOPWORDS = frozenset(
+    """
+    a ai au aux avec car ce ces cet cette chez comme dans de des du elle en es
+    est et eu eux il ils je la le les leur leurs lui ma mais me mes moi mon ne
+    nos notre nous on ont ou par pas plus pour qu que qui sa se ses son sont
+    sur ta te tes ton tu un une vos votre vous y à donc déjà entre être faire
+    fait moins où sans sous tout tous toute toutes très vers
+    """.split()
+)
 COMMONS_API = "https://commons.wikimedia.org/w/api.php"
 ALLOWED_HOSTS = frozenset({"commons.wikimedia.org", "upload.wikimedia.org"})
 USER_AGENT = "ExpoPresto/1.0 (générateur d'exposés scolaires; local)"
@@ -40,10 +50,11 @@ def fetch_illustrations(expose: Expose) -> tuple[list[Illustration | None], list
     """Cherche au plus quatre images libres, une par partie."""
     images: list[Illustration | None] = []
     warnings: list[str] = []
+    used: set[str] = set()
     for section in expose.sections[:MAX_ILLUSTRATIONS]:
         title = section.title.strip() or expose.title
         try:
-            found = _search_one(title)
+            found = _search_section(section, expose, used)
         except (HTTPError, URLError, TimeoutError, OSError, ValueError):
             logger.warning("Illustration indisponible pour une partie.")
             images.append(None)
@@ -53,21 +64,69 @@ def fetch_illustrations(expose: Expose) -> tuple[list[Illustration | None], list
             continue
         if found is None:
             images.append(None)
-            warnings.append(f"Aucune image libre trouvée pour « {title} ».")
+            warnings.append(
+                f"Aucune image libre trouvée pour « {title} » sur Wikimedia Commons."
+            )
             continue
+        used.add(found.credit)
         images.append(found)
     return images, warnings
 
 
-def _search_one(query: str) -> Illustration | None:
+def _search_section(section, expose: Expose, used: set[str]) -> Illustration | None:
+    """Essaie les mots concrets, puis le titre de la partie, puis le thème."""
+    for query in _search_terms(section, expose):
+        found = _search_commons(query, used)
+        if found is not None:
+            return found
+    return None
+
+
+def _search_terms(section, expose: Expose) -> list[str]:
+    ordered: list[str] = []
+    chunks = [
+        *section.bullets,
+        *(section.paragraphs[:1]),
+        section.title,
+        expose.title,
+    ]
+    for chunk in chunks:
+        for term in _terms(chunk):
+            if term not in ordered:
+                ordered.append(term)
+            if len(ordered) >= MAX_QUERIES:
+                return ordered
+    return ordered
+
+
+def _terms(text: str) -> list[str]:
+    words = re.findall(r"[A-Za-zÀ-ÖØ-öø-ÿ][A-Za-zÀ-ÖØ-öø-ÿ'-]*", text)
+    found: list[str] = []
+    for word in words:
+        token = word.lower().strip("'-")
+        if "'" in token:
+            token = token.split("'")[-1]
+        if len(token) < 3 or token in _STOPWORDS or token in found:
+            continue
+        found.append(token)
+    found.sort(key=len, reverse=True)
+    return found
+
+
+def _search_commons(query: str, used: set[str]) -> Illustration | None:
     payload = json.loads(_http_get(_search_url(query)).decode("utf-8"))
     pages = payload.get("query", {}).get("pages", {})
     if not isinstance(pages, dict):
         return None
     ordered = sorted(pages.values(), key=lambda page: page.get("index", 10_000))
     for page in ordered:
+        title = str(page.get("title", "")) if isinstance(page, dict) else ""
+        if title and title in used:
+            continue
         image = _candidate(page)
         if image is not None:
+            if title:
+                used.add(title)
             return image
     return None
 
@@ -80,7 +139,7 @@ def _search_url(query: str) -> str:
         "generator": "search",
         "gsrsearch": f"filetype:bitmap {cleaned[:120]}",
         "gsrnamespace": "6",
-        "gsrlimit": "8",
+        "gsrlimit": "12",
         "prop": "imageinfo",
         "iiprop": "url|mime|extmetadata",
         "iiurlwidth": "1024",
@@ -123,7 +182,17 @@ def _license_ok(name: str) -> bool:
         return False
     return any(
         marker in lowered
-        for marker in ("public domain", "domaine public", "cc0", "cc by", "cc-by", "gfdl")
+        for marker in (
+            "public domain",
+            "domaine public",
+            "cc0",
+            "cc by",
+            "cc-by",
+            "gfdl",
+            "attribution",
+            "sharealike",
+            "share alike",
+        )
     )
 
 
